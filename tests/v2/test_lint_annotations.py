@@ -159,10 +159,28 @@ def test_with_changed_since_changed_files_get_every_finding(tmp_path: Path) -> N
     lines = _annotations(result.output)
     # Every finding on the changed file, including warnings.
     assert any("changed-rule.yml" in l and l.startswith("::warning ") for l in lines), lines
-    # An untouched file: only its gating (error) findings.
+    # A detections-only PR is linted on what it changes: untouched files,
+    # even one with an error, are neither shown, annotated nor enforced.
+    assert not any("untouched-broken.yml" in l or "untouched-rule.yml" in l for l in lines), lines
+    assert result.exit_code == 0, result.output
+
+
+def test_full_scope_annotates_gating_findings_on_untouched_files(tmp_path: Path) -> None:
+    changed = _write(tmp_path, _sentinel("changed-rule"))
+    _write(tmp_path, _sentinel("untouched-broken", query=_BROKEN_QUERY))
+    _git_repo(tmp_path)
+    changed.write_text(
+        changed.read_text(encoding="utf-8").replace("version: 1.0.0", "version: 1.0.1"),
+        encoding="utf-8",
+    )
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "notes.txt").write_text("x", encoding="utf-8")  # not a detection
+    subprocess.run(["git", "-C", str(tmp_path), "add", "config/notes.txt"], check=True, capture_output=True)
+    result = _lint("--annotations", "on", "--changed-since", "HEAD")
+    lines = _annotations(result.output)
     assert any("untouched-broken.yml" in l and l.startswith("::error ") for l in lines), lines
     assert not any("untouched-broken.yml" in l and not l.startswith("::error ") for l in lines), lines
-    assert not any("untouched-rule.yml" in l for l in lines), lines
+    assert result.exit_code == 1
 
 
 def test_custom000_is_annotated(tmp_path: Path) -> None:

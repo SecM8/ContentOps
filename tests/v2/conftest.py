@@ -85,10 +85,12 @@ def _isolate_from_local_config_and_env(monkeypatch, tmp_path):
     _auth._reset_credential_cache()
     # 6) Clear the GitHub Actions context CI sets for the test job itself:
     #    GITHUB_ACTIONS switches lint annotations on (extra `::` lines in
-    #    CLI output) and GITHUB_HEAD_REF can match a custom-rule
-    #    skip_branches prefix. Tests that need them set them again.
-    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
-    monkeypatch.delenv("GITHUB_HEAD_REF", raising=False)
+    #    CLI output), GITHUB_HEAD_REF can match a bot_branches prefix,
+    #    GITHUB_BASE_REF steers `lint --changed`, and GITHUB_STEP_SUMMARY
+    #    would make every lint CLI test append to the real job summary.
+    #    Tests that need them set them again.
+    for var in ("GITHUB_ACTIONS", "GITHUB_HEAD_REF", "GITHUB_BASE_REF", "GITHUB_STEP_SUMMARY"):
+        monkeypatch.delenv(var, raising=False)
     yield
     _auth._reset_credential_cache()
 

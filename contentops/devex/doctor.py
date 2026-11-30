@@ -167,6 +167,34 @@ def _check_dotenv() -> CheckResult:
     )
 
 
+def _check_lint_custom_rules() -> CheckResult:
+    """``config/lint_custom.yml``: optional; when present it must load.
+
+    A broken file fails ``contentops lint`` (CUSTOM000), so doctor fails
+    on it too. A missing file is only a warning: custom lint rules are
+    optional, and ``doctor --fix`` copies the shipped example."""
+    from contentops.lint.custom_rules import DEFAULT_CUSTOM_RULES_PATH, load_custom_rules
+
+    path = DEFAULT_CUSTOM_RULES_PATH
+    if not path.is_file():
+        return CheckResult(
+            "lint_custom_rules", "WARN",
+            f"no {path.as_posix()} (optional: your own lint rules); "
+            "`contentops doctor --fix` copies config/lint_custom.yml.example",
+        )
+    config, findings = load_custom_rules(path)
+    if findings:
+        more = f" (+{len(findings) - 1} more)" if len(findings) > 1 else ""
+        return CheckResult(
+            "lint_custom_rules", "FAIL",
+            f"CUSTOM000: {findings[0].message}{more}",
+        )
+    return CheckResult(
+        "lint_custom_rules", "PASS",
+        f"{len(config.rules)} rule(s) in {path.as_posix()}",
+    )
+
+
 def _check_git() -> CheckResult:
     git = shutil.which("git")
     if git is None:
@@ -603,6 +631,7 @@ def run_checks(
         _check_tenant_yml(),
         _check_detections_dir(),
         _check_detections_parse(),
+        _check_lint_custom_rules(),
         _check_git(),
     ]
     if with_auth or with_matrix:
@@ -689,8 +718,9 @@ class FixResult:
 
 # Safe = mutation is local-disk only and never touches credentials or rule
 # content. Anything risky (credentials, tenant config, YAML payloads) is
-# explicitly EXCLUDED here.
-_SAFE_FIXERS = ("dotenv", "detections_dir", "python_deps")
+# explicitly EXCLUDED here. ``lint_custom_rules`` only ever creates a
+# missing config/lint_custom.yml from the shipped example.
+_SAFE_FIXERS = ("dotenv", "detections_dir", "python_deps", "lint_custom_rules")
 
 
 def _fix_dotenv(*, dry_run: bool) -> FixResult:
@@ -800,10 +830,45 @@ def _fix_python_deps(*, dry_run: bool) -> FixResult:
     )
 
 
+def _fix_lint_custom_rules(*, dry_run: bool) -> FixResult:
+    """Copy config/lint_custom.yml.example to config/lint_custom.yml.
+
+    Never overwrites: an existing file (even a broken one) is the
+    operator's, so a FAIL on it is left for them to fix."""
+    from contentops.lint.custom_rules import DEFAULT_CUSTOM_RULES_PATH
+
+    target = DEFAULT_CUSTOM_RULES_PATH
+    example = target.with_name(target.name + ".example")
+    if target.is_file():
+        return FixResult(
+            "lint_custom_rules", f"no-op ({target.as_posix()} already exists)",
+            applied=False,
+            detail="fix the problem doctor reports in that file by hand",
+        )
+    if not example.is_file():
+        return FixResult(
+            "lint_custom_rules", f"no fix ({example.as_posix()} not present)",
+            applied=False,
+            detail="sync the tool from upstream to get the example",
+        )
+    if dry_run:
+        return FixResult(
+            "lint_custom_rules", f"would copy {example.as_posix()} -> {target.as_posix()}",
+            applied=False,
+        )
+    target.write_bytes(example.read_bytes())
+    return FixResult(
+        "lint_custom_rules", f"copied {example.as_posix()} -> {target.as_posix()}",
+        applied=True,
+        detail="review the rules, then commit config/lint_custom.yml",
+    )
+
+
 _FIXERS = {
     "dotenv": _fix_dotenv,
     "detections_dir": _fix_detections_dir,
     "python_deps": _fix_python_deps,
+    "lint_custom_rules": _fix_lint_custom_rules,
 }
 
 

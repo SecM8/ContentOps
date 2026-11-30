@@ -893,7 +893,7 @@ drift-gated, so trust it over this table if they ever disagree.
 | `KQL000` | warning | Strict-lint plumbing: the Kusto.Language wrapper failed to invoke / exited non-zero, or an allowlist entry was unparseable; also the channel for wrapper-emitted diagnostics. | Read the appended detail; fix the allowlist entry or rebuild the wrapper (`scripts/build_kql_strict.*`). |
 | `KQL001` | error | Unbalanced bracket — an unexpected `)`/`]`/`}` or an opener that's never closed. | Balance the brackets in the KQL. |
 | `KQL002` | error | Unterminated string at end of query. | Close the open quote. |
-| `KQL003` | error | Query is empty (after stripping comments). | Add a non-empty KQL body. |
+| `KQL003` | error | Query is empty (after stripping comments), or the query field is missing or null (`payload.query`, or `payload.queryCondition.queryText` for Defender). Fusion / ML / threat-intelligence / incident-creation analytics have no query and are exempt. | Add a non-empty KQL body. |
 | `KQL004` | warning | `project *` — perf risk. | Project explicit columns instead of `*`. |
 | `KQL005` | warning | `\| take` without an explicit numeric limit. | Give `take` a numeric argument (or remove it). |
 | `KQL006` | warning | `evaluate bag_unpack` can be expensive. | Project explicit columns rather than unpacking the bag. |
@@ -943,6 +943,7 @@ run with `--matrix` (which implies `--auth`).
 | `tenant_yml` | `config/tenant.yml` loads and parses; lists workspaces. | Create `config/tenant.yml` from the example and fix parse errors. |
 | `detections_dir` | `detections/` exists (cwd-relative). | Run from the repo root, or `doctor --fix` to scaffold the dirs. |
 | `detections_parse` | Every discovered envelope under `detections/` parses. | Fix the YAML in the first reported failing file. |
+| `lint_custom_rules` | `config/lint_custom.yml` loads (your own lint rules). WARN when absent: it is optional. FAIL when it does not load, because `contentops lint` fails too (`CUSTOM000`). | Fix the line the message names; with no file, `doctor --fix` copies `config/lint_custom.yml.example`. |
 | `git` | `git` is on PATH and `git --version` works. | WARN only — install git / put it on PATH. |
 | `token_acquisition` | *(--auth/--matrix)* ARM **and** Graph tokens can be acquired. | WARN only — fix credentials so both scopes mint tokens. |
 | `workspace_reachable` | *(--auth/--matrix)* `GET alertRules` against the target Sentinel workspace returns 200. | 401 → wrong tenant / stale cached identity (`$env:AZURE_TOKEN_CREDENTIALS='dev'`); 403 → grant `Microsoft Sentinel Contributor`. |

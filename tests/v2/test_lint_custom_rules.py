@@ -476,13 +476,15 @@ def test_cli_scope_all_flags_unchanged_files_too(tmp_path: Path) -> None:
     ], result.output
 
 
-def test_cli_changed_rules_skipped_without_changed_since(tmp_path: Path) -> None:
+def test_cli_changed_rules_inform_without_changed_since(tmp_path: Path) -> None:
+    """A full lint (no base ref) shows a scope: changed rule's findings,
+    as info, without enforcing them."""
     _write(tmp_path, _sentinel("no-desc"))
     _config(tmp_path, _sentinel_rule(scope="changed"))
     result = _lint()
     assert result.exit_code == 0, result.output
-    assert _custom_lines(result.output) == []
-    assert "--changed-since" in result.output  # the skip note
+    lines = _custom_lines(result.output)
+    assert len(lines) == 1 and " info " in lines[0] and "not enforced here" in lines[0], lines
 
 
 def test_cli_bad_ref_is_an_error(tmp_path: Path) -> None:
@@ -495,16 +497,43 @@ def test_cli_bad_ref_is_an_error(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("how", ["option", "env"])
-def test_cli_bot_branch_skips_custom_rules(tmp_path: Path, how: str) -> None:
+def test_cli_bot_branch_custom_rules_only_inform(tmp_path: Path, how: str) -> None:
     _write(tmp_path, _sentinel("no-desc"))
     _config(tmp_path, _sentinel_rule(scope="all"))
+    _git_repo(tmp_path)
     if how == "option":
-        result = _lint("--pr-branch", "drift/auto-123")
+        result = _lint("--pr-branch", "drift/auto-123", "--changed-since", "HEAD")
     else:
-        result = _lint(env={"GITHUB_HEAD_REF": "collect/456"})
+        result = _lint("--changed-since", "HEAD", env={"GITHUB_HEAD_REF": "collect/456"})
     assert result.exit_code == 0, result.output
-    assert _custom_lines(result.output) == []
-    assert "skip_branches" in result.output
+    lines = _custom_lines(result.output)
+    assert lines and all(" info " in l and "not enforced here" in l for l in lines), lines
+    assert "pipeline pull request" in result.output
+
+
+def test_skip_branches_is_still_read_as_bot_branches(tmp_path: Path) -> None:
+    path = _config(tmp_path, "schema_version: 1\nskip_branches: [import/]\nrules: []\n")
+    config, findings = load_custom_rules(path)
+    assert findings == []
+    assert config.bot_branches == ("import/",) == config.skip_branches
+
+
+def test_bot_branches_and_skip_branches_together_is_custom000(tmp_path: Path) -> None:
+    path = _config(tmp_path, "schema_version: 1\nbot_branches: [a/]\nskip_branches: [b/]\nrules: []\n")
+    _, findings = load_custom_rules(path)
+    assert _ids(findings) == ["CUSTOM000"]
+    assert "not both" in findings[0].message
+
+
+def test_scope_all_rule_is_enforced_on_unchanged_files_in_a_detections_only_pr(tmp_path: Path) -> None:
+    edited = _write(tmp_path, _sentinel("edited", description="Detects brute force."))
+    _write(tmp_path, _sentinel("untouched-no-desc"))
+    _config(tmp_path, _sentinel_rule(scope="all"))
+    _git_repo(tmp_path)
+    edited.write_text(edited.read_text(encoding="utf-8").replace("version: 1.0.0", "version: 1.0.1"), encoding="utf-8")
+    result = _lint("--changed-since", "HEAD")
+    assert result.exit_code == 1, result.output
+    assert "untouched-no-desc.yml" in _custom_by_file(result.output)
 
 
 def test_cli_empty_skip_list_lints_bot_branches(tmp_path: Path) -> None:
@@ -548,6 +577,8 @@ def test_shipped_example_is_valid() -> None:
     assert findings == []
     assert [r.id for r in config.rules] == ["CUSTOM-DESC-DEFENDER", "CUSTOM-DESC-SENTINEL"]
     assert config.skip_branches == DEFAULT_SKIP_BRANCHES
+    # A missing description warns; it does not fail the run.
+    assert {r.severity for r in config.rules} == {"warning"}
     # Every example path is a model field, so it passes even in an empty repo.
     assert check_rule_paths(config.rules, []) == []
 

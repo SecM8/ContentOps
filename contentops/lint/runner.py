@@ -128,6 +128,37 @@ def _query_for(loaded: LoadedAsset) -> str | None:
     return None
 
 
+def _query_required(loaded: LoadedAsset) -> bool:
+    """True when this envelope's kind must carry a KQL query.
+
+    Sentinel analytic kinds whose model has no required ``query``
+    (Fusion, MLBehaviorAnalytics, ThreatIntelligence,
+    MicrosoftSecurityIncidentCreation) are exempt; an analytic without a
+    known ``kind`` is left to ``plan``, which reports the kind itself."""
+    asset = loaded.envelope.asset
+    if asset not in _KQL_FIELD_BY_ASSET:
+        return False
+    if asset is Asset.SENTINEL_ANALYTIC:
+        from contentops.models import _SENTINEL_KIND_TO_MODEL
+        model = _SENTINEL_KIND_TO_MODEL.get(loaded.payload.get("kind"))
+        if model is None:
+            return False
+        field_info = model.model_fields.get("query")
+        return field_info is not None and field_info.is_required()
+    return True
+
+
+def _missing_query_finding(loaded: LoadedAsset) -> LintFinding:
+    """KQL003 for a query field that is absent, null or not text. An
+    empty string is KQL003 from ``lint_kql`` ("query is empty")."""
+    fields = " or ".join(f"payload.{f}" for f in _KQL_FIELD_BY_ASSET[loaded.envelope.asset])
+    return LintFinding(
+        rule_id="KQL003",
+        severity="error",
+        message=f"query is missing: {fields} holds no KQL text.",
+    )
+
+
 def _load_error_finding(exc: Exception) -> LintFinding:
     """ENVELOPE001 -- a YAML file under ``detections/`` that doesn't load
     as an envelope. ``plan`` / ``apply`` only echo "load error" and skip
@@ -254,10 +285,10 @@ def lint_assets(
             support_loaded.append(loaded)
         findings.extend(meta_findings)
 
-        if custom is not None and custom.rules_active:
+        if custom is not None:
             findings.extend(lint_custom(
                 loaded, custom.config.rules,
-                changed=custom.changed, report=custom.report,
+                scope=custom.scope, report=custom.report,
             ))
 
         query = _query_for(loaded)
@@ -273,6 +304,10 @@ def lint_assets(
             # mode still adds the Kusto.Language wrapper on top.
             from contentops.lint.strict_rules import run_python_rules
             findings.extend(run_python_rules(query))
+        elif _query_required(loaded):
+            # A null / absent query field used to skip every KQL rule:
+            # lint passed and only ``plan`` failed, with a schema error.
+            findings.append(_missing_query_finding(loaded))
 
         # Emit a LintedFile for files that produced findings or for
         # KQL-bearing assets (so the "0 findings" line still reports

@@ -222,7 +222,7 @@ Doc: [`reference/feature-catalog.md`](reference/feature-catalog.md).
 |---|---|---|
 | `validate.yml` | Pydantic schema error, missing metadata block, dependency-graph violation | Read the error; usually one envelope. Run `contentops plan` locally. |
 | `validate.yml` (lint step) | KQL bracket mismatch, `union *`, `templateVersion` without `alertRuleTemplateName`, etc. | Run `contentops lint --severity error` locally. Lint rule reference in [`reference/feature-catalog.md`](reference/feature-catalog.md#lint-rules). |
-| `validate.yml` (lint step, `CUSTOM-*` / `CUSTOM000`) | One of your own rules in `config/lint_custom.yml` failed on a detection this PR changed, or the rules file is broken. | Run `contentops lint --changed-since origin/main` locally. See [`reference/custom-lint-rules.md`](reference/custom-lint-rules.md). The finding is also shown on the file in the PR's *Files changed* view. |
+| `validate.yml` (lint step, `CUSTOM-*` / `CUSTOM000`) | One of your own rules in `config/lint_custom.yml` failed on a detection this PR changed, or the rules file is broken. | Run `contentops lint --changed` locally (the PR's own check). See [`reference/custom-lint-rules.md`](reference/custom-lint-rules.md). The finding is also shown on the file in the PR's *Files changed* view, and the run page has a lint summary. |
 | `coverage.yml` | Posts a comment; never gates on its own. | n/a — just a heads-up. |
 | `ci.yml` | Unit test failure, pip-audit vulnerability | Run `pytest -q --ignore=tests/integration` locally. |
 

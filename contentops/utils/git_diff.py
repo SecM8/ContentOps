@@ -19,8 +19,10 @@ The lookup is intentionally tolerant:
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 
 
@@ -70,4 +72,91 @@ def changed_paths(ref: str, *, repo: Path | None = None) -> set[Path]:
     return paths
 
 
-__all__ = ["GitDiffError", "changed_paths"]
+def _git(cwd: Path, *args: str) -> str:
+    """Run git in ``cwd`` and return stdout (decoded as UTF-8)."""
+    git = shutil.which("git")
+    if git is None:
+        raise GitDiffError("git is not on PATH")
+    try:
+        return subprocess.run(
+            [git, "-C", str(cwd), *args],
+            capture_output=True, check=True, timeout=10,
+            encoding="utf-8", errors="replace",
+        ).stdout
+    except subprocess.CalledProcessError as exc:
+        msg = (exc.stderr or exc.stdout or "").strip() or str(exc)
+        raise GitDiffError(msg) from exc
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise GitDiffError(f"git invocation failed: {exc}") from exc
+
+
+def untracked_paths(*, repo: Path | None = None) -> frozenset[Path]:
+    """Untracked, not-ignored files (absolute, resolved)."""
+    cwd = (repo or Path.cwd()).resolve()
+    out = _git(cwd, "ls-files", "--others", "--exclude-standard")
+    return frozenset((cwd / line.strip()).resolve() for line in out.splitlines() if line.strip())
+
+
+def default_base_ref(
+    *, repo: Path | None = None, environ: Mapping[str, str] | None = None,
+) -> str:
+    """The branch a pull request from this checkout would merge into.
+
+    ``origin/$GITHUB_BASE_REF`` inside a GitHub pull request job, else the
+    remote's default branch (``origin/HEAD``), else ``origin/main``."""
+    environ = os.environ if environ is None else environ
+    base = (environ.get("GITHUB_BASE_REF") or "").strip()
+    if base:
+        return f"origin/{base}"
+    try:
+        head = _git((repo or Path.cwd()).resolve(), "symbolic-ref", "--quiet",
+                    "refs/remotes/origin/HEAD").strip()
+    except GitDiffError:
+        head = ""
+    prefix = "refs/remotes/"
+    return head[len(prefix):] if head.startswith(prefix) else "origin/main"
+
+
+def merge_base(ref: str, other: str = "HEAD", *, repo: Path | None = None) -> str:
+    """Commit where ``other`` branched off ``ref`` (``git merge-base``)."""
+    if ref.startswith("-") or other.startswith("-"):
+        raise GitDiffError(f"not a revision: {ref!r}")
+    out = _git((repo or Path.cwd()).resolve(), "merge-base", ref, other).strip()
+    if not out:
+        raise GitDiffError(f"no merge base between {ref} and {other}")
+    return out
+
+
+def base_has_detections(
+    ref: str, detections_rel: str, kinds: Iterable[str], *, repo: Path | None = None,
+) -> bool:
+    """True when ``ref`` already holds at least one detection file.
+
+    ``detections_rel`` is the detections path relative to the repository
+    root (``detections`` or one kind folder inside it). Only
+    ``<kind>/<file>.yml|.yaml`` counts, so READMEs, ``samples/`` and
+    ``templates/`` do not."""
+    if ref.startswith("-"):
+        raise GitDiffError(f"not a revision: {ref!r}")
+    kinds = set(kinds)
+    rel = detections_rel.strip("/").replace("\\", "/")
+    out = _git((repo or Path.cwd()).resolve(), "ls-tree", "-r", "--name-only", ref, "--", rel)
+    prefix = rel + "/"
+    rel_is_kind = rel.rsplit("/", 1)[-1] in kinds
+    for line in out.splitlines():
+        if not line.startswith(prefix) or not line.endswith((".yml", ".yaml")):
+            continue
+        parts = line[len(prefix):].split("/")
+        if (len(parts) == 2 and parts[0] in kinds) or (len(parts) == 1 and rel_is_kind):
+            return True
+    return False
+
+
+__all__ = [
+    "GitDiffError",
+    "base_has_detections",
+    "changed_paths",
+    "default_base_ref",
+    "merge_base",
+    "untracked_paths",
+]

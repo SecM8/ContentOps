@@ -15,10 +15,10 @@
 #           warning -> reported, the run continues
 #           info    -> reported, the run continues
 #
-# scope:    changed -> only the detections a pull request adds or changes
-#                      (validate passes --changed-since origin/<base>);
-#                      existing, untouched detections are not checked
-#           all     -> every detection on every run
+# scope:    changed -> enforced on the detections a person's pull request
+#                      adds or changes; elsewhere a full lint shows the
+#                      finding as info "not enforced here"
+#           all     -> enforced on every detection (not on pipeline PRs)
 #
 # A broken file, or a field path that is not a field of that kind and
 # used by no file of that kind (a typo), is reported as CUSTOM000 (error).
@@ -28,11 +28,20 @@
 
 schema_version: 1
 
-# No custom rule runs on pull requests from branches starting with these
-# prefixes: the pipeline's own drift, collect, emergency-disable and lock
-# PRs, whose content comes from the tenant or is an urgent status change.
-# This is the default when the key is absent; `[]` checks every branch.
-skip_branches: [drift/, collect/, emergency-disable/, lock/]
+# Pull requests from branches starting with these prefixes are the
+# pipeline's own (drift and collect imports, emergency-disable and lock).
+# They get the full lint, and custom rules only inform there (info, "not
+# enforced here"). This is the default when the key is absent; `[]`
+# treats every branch as a person's. Old name: skip_branches.
+bot_branches: [drift/, collect/, emergency-disable/, lock/]
+
+# A missing description is reported but does not fail the run (warning).
+# An empty or missing KQL query always fails: that is the built-in KQL003.
+# Optional: this deployment's severity for built-in WARNING and INFO rules
+# (error rules cannot be changed, and an escalated error is never lowered).
+# builtin:
+#   META001: info        # lastValidatedAt: quiet it
+#   META004: error       # references: require them
 
 rules:
   - id: CUSTOM-DESC-DEFENDER          # must start with CUSTOM-
@@ -41,7 +50,7 @@ rules:
       - payload.description                                  # the rule's own description
       - payload.detectionAction.alertTemplate.description    # the alert's description
       - metadata.description                                 # ContentOps envelope field
-    severity: error
+    severity: warning
     scope: changed
     # min_length: 20                  # optional: shorter text counts as empty
     message: Add a description to the rule or to its alert.
@@ -52,6 +61,6 @@ rules:
       - payload.description
       - payload.alertDetailsOverride.alertDescriptionFormat
       - metadata.description
-    severity: error
+    severity: warning
     scope: changed
     message: Add a description to the analytic rule.

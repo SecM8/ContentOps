@@ -17,12 +17,15 @@ Behaviour, in short (full reference: ``docs/reference/custom-lint-rules.md``):
 
 * ``severity`` is ``error`` (fails ``contentops lint``), ``warning`` or
   ``info`` (reported, the run continues).
-* ``scope: changed`` (the default) checks only the detections changed
-  since ``lint --changed-since REF``; without that option such a rule
-  is skipped. ``scope: all`` checks every file.
-* ``skip_branches`` lists pull-request branch prefixes (the pipeline's
-  own drift / collect / emergency-disable / lock PRs by default) on
-  which no custom rule runs.
+* ``scope: changed`` (the default) enforces a rule on the detections a
+  person changed (``lint --changed-since REF`` / ``--changed``);
+  ``scope: all`` enforces it on every file. Where a rule is not
+  enforced it still reports, as ``info`` marked "not enforced here",
+  so a full lint shows everything (see ``contentops.lint.scope``).
+* ``bot_branches`` (old name ``skip_branches``) lists the branch
+  prefixes of the pull requests the pipeline opens itself (drift,
+  collect, emergency-disable, lock by default): custom rules never fail
+  those, and they get the full lint.
 * Problems with the file itself are reported as ``CUSTOM000`` (error),
   on every run, so a broken file never switches checks off silently.
   That includes a path that is neither a field of the kind's payload
@@ -36,7 +39,7 @@ import collections.abc
 import difflib
 import types
 import typing
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterable, Iterator
 
@@ -47,22 +50,26 @@ from contentops.core.asset import NON_DETECTION_ASSETS, Asset
 from contentops.core.handler import LoadedAsset
 from contentops.lint.kql import LintFinding
 from contentops.lint.metadata_rules import _is_template_placeholder
+from contentops.lint.scope import LintScope, branch_matches
 
 DEFAULT_CUSTOM_RULES_PATH = Path("config") / "lint_custom.yml"
 
 # Branch prefixes of the pull requests the pipeline opens itself. Their
 # content comes from the tenant (drift, collect) or is an urgent status
 # flip (emergency-disable, lock), so a content rule must not turn them red.
-DEFAULT_SKIP_BRANCHES: tuple[str, ...] = (
+DEFAULT_BOT_BRANCHES: tuple[str, ...] = (
     "drift/", "collect/", "emergency-disable/", "lock/",
 )
+# Old name, kept so existing imports keep working.
+DEFAULT_SKIP_BRANCHES = DEFAULT_BOT_BRANCHES
+NOT_ENFORCED_SUFFIX = " (not enforced here)"
 
 CONFIG_RULE_ID = "CUSTOM000"
 RULE_ID_PREFIX = "CUSTOM-"
 SEVERITIES: tuple[str, ...] = ("error", "warning", "info")
 SCOPES: tuple[str, ...] = ("changed", "all")
 _PATH_ROOTS: tuple[str, ...] = ("payload", "metadata")
-_TOP_LEVEL_KEYS = frozenset({"schema_version", "skip_branches", "rules"})
+_TOP_LEVEL_KEYS = frozenset({"schema_version", "bot_branches", "skip_branches", "rules", "builtin"})
 _RULE_KEYS = frozenset({"id", "kinds", "any_of", "severity", "scope", "min_length", "message"})
 
 
@@ -80,28 +87,30 @@ class CustomRule:
 @dataclass(frozen=True)
 class CustomRulesConfig:
     rules: tuple[CustomRule, ...] = ()
-    skip_branches: tuple[str, ...] = DEFAULT_SKIP_BRANCHES
+    bot_branches: tuple[str, ...] = DEFAULT_BOT_BRANCHES
+    # Built-in warning / info rule id -> severity for this deployment.
+    builtin: dict[str, str] = field(default_factory=dict)
+
+    @property
+    def skip_branches(self) -> tuple[str, ...]:
+        """Old name of ``bot_branches``."""
+        return self.bot_branches
 
 
 @dataclass(frozen=True)
 class CustomLintRun:
     """Everything ``lint_assets`` needs to apply the custom rules once.
 
-    ``changed`` is ``None`` when no ``--changed-since`` ref was given:
-    ``scope: changed`` rules are then skipped. ``report`` runs every rule
-    on every file regardless of scope and branch (the CLI keeps those
-    findings out of the exit code)."""
+    ``scope`` is the run's ``LintScope`` (``None`` when the caller has
+    none: then ``scope: all`` rules are enforced and ``scope: changed``
+    rules only inform). ``report`` returns every finding at its own
+    severity and the CLI keeps them out of the exit code."""
 
     config: CustomRulesConfig
     config_path: Path
     config_findings: tuple[LintFinding, ...] = ()
-    changed: frozenset[Path] | None = None
-    branch_skipped: bool = False
+    scope: LintScope | None = None
     report: bool = False
-
-    @property
-    def rules_active(self) -> bool:
-        return self.report or not self.branch_skipped
 
 
 # ---------------------------------------------------------------------------
@@ -186,6 +195,63 @@ def _rule_problems(raw: Any, index: int) -> tuple[CustomRule | None, list[str]]:
     ), []
 
 
+def _builtin_overrides(raw: Any) -> tuple[dict[str, str], list[str]]:
+    """Validate ``builtin:``: only built-in rules whose catalog severity
+    is warning or info, set to error, warning or info."""
+    if raw is None:
+        return {}, []
+    if not isinstance(raw, dict):
+        return {}, ["builtin must be a mapping of built-in rule id to severity"]
+    from contentops.catalog.inspect import _RULE_REGISTRY
+    catalog = {rule_id: severity for rule_id, severity, _module in _RULE_REGISTRY}
+    overrides: dict[str, str] = {}
+    problems: list[str] = []
+    for rule_id, level in raw.items():
+        if not isinstance(rule_id, str):
+            problems.append(f"builtin: {rule_id!r} is not a rule id")
+        elif rule_id.startswith(RULE_ID_PREFIX):
+            problems.append(
+                f"builtin: {rule_id} is a custom rule; set its severity in its own entry"
+            )
+        elif rule_id not in catalog:
+            problems.append(f"builtin: unknown built-in rule {rule_id!r}")
+        elif catalog[rule_id] == "error":
+            problems.append(
+                f"builtin: {rule_id} is an error rule; its severity cannot be changed"
+            )
+        elif level not in SEVERITIES:
+            shown = ("off" if level is False else "on") if isinstance(level, bool) else repr(level)
+            problems.append(
+                f"builtin: {rule_id}: severity must be one of {', '.join(SEVERITIES)} "
+                f"(got {shown}; there is no 'off', use info)"
+            )
+        else:
+            overrides[rule_id] = level
+    return overrides, problems
+
+
+def apply_builtin_overrides(
+    findings: list[LintFinding], overrides: dict[str, str], source: str,
+) -> list[LintFinding]:
+    """Findings with this deployment's severity for built-in rules.
+
+    A finding emitted as ``error`` is never changed (e.g. META002-005
+    escalated by ``policy.scaffoldStrict``)."""
+    if not overrides:
+        return findings
+    out = []
+    for finding in findings:
+        level = overrides.get(finding.rule_id)
+        if level is None or finding.severity == "error" or level == finding.severity:
+            out.append(finding)
+        else:
+            out.append(LintFinding(
+                rule_id=finding.rule_id, severity=level, line=finding.line,
+                message=f"{finding.message} [severity set in {source}]",
+            ))
+    return out
+
+
 def load_custom_rules(path: Path) -> tuple[CustomRulesConfig, list[LintFinding]]:
     """Read the rules file. A missing file means no custom rules and no
     findings. Every problem is one ``CUSTOM000`` finding; valid rules are
@@ -217,13 +283,20 @@ def load_custom_rules(path: Path) -> tuple[CustomRulesConfig, list[LintFinding]]
     if version != 1:
         findings.append(_config_error(f"schema_version must be 1 (got {version!r})"))
 
-    skip_branches = DEFAULT_SKIP_BRANCHES
-    if "skip_branches" in data:
-        raw_skip = data["skip_branches"]
-        if isinstance(raw_skip, list) and all(isinstance(b, str) and b.strip() for b in raw_skip):
-            skip_branches = tuple(b.strip() for b in raw_skip)
+    bot_branches = DEFAULT_BOT_BRANCHES
+    branch_key = "bot_branches" if "bot_branches" in data else "skip_branches"
+    if "bot_branches" in data and "skip_branches" in data:
+        findings.append(_config_error(
+            "use bot_branches (skip_branches is its old name), not both"
+        ))
+    elif branch_key in data:
+        raw_branches = data[branch_key]
+        if isinstance(raw_branches, list) and all(
+            isinstance(b, str) and b.strip() for b in raw_branches
+        ):
+            bot_branches = tuple(b.strip() for b in raw_branches)
         else:
-            findings.append(_config_error("skip_branches must be a list of branch prefixes"))
+            findings.append(_config_error(f"{branch_key} must be a list of branch prefixes"))
 
     raw_rules = data.get("rules", [])
     if raw_rules is None:
@@ -245,7 +318,12 @@ def load_custom_rules(path: Path) -> tuple[CustomRulesConfig, list[LintFinding]]
         seen.add(rule.id)
         rules.append(rule)
 
-    return CustomRulesConfig(rules=tuple(rules), skip_branches=skip_branches), findings
+    builtin, builtin_problems = _builtin_overrides(data.get("builtin"))
+    findings.extend(_config_error(p) for p in builtin_problems)
+
+    return CustomRulesConfig(
+        rules=tuple(rules), bot_branches=bot_branches, builtin=builtin,
+    ), findings
 
 
 # ---------------------------------------------------------------------------
@@ -254,9 +332,8 @@ def load_custom_rules(path: Path) -> tuple[CustomRulesConfig, list[LintFinding]]
 
 
 def branch_is_skipped(branch: str | None, prefixes: Iterable[str]) -> bool:
-    if not branch:
-        return False
-    return any(branch.startswith(prefix) for prefix in prefixes)
+    """Old name of ``contentops.lint.scope.branch_matches``."""
+    return branch_matches(branch, prefixes)
 
 
 def is_filled(value: Any, min_length: int | None = None) -> bool:
@@ -296,8 +373,19 @@ def resolve_path(document: dict[str, Any], dotted: str) -> Any:
     return cur
 
 
-def _is_changed(loaded: LoadedAsset, changed: frozenset[Path]) -> bool:
-    return any(p.resolve() in changed for p in (loaded.path, *loaded.sidecars))
+def _enforced(rule: CustomRule, loaded: LoadedAsset, scope: LintScope | None) -> bool:
+    """Whether a failing ``rule`` keeps its severity on ``loaded``.
+
+    Never on the pipeline's own pull requests. ``scope: all`` rules
+    everywhere else; ``scope: changed`` rules only on the detections a
+    person changed (so never without a base ref)."""
+    if scope is None:
+        return rule.scope == "all"
+    if scope.bot_branch:
+        return False
+    if rule.scope == "all":
+        return True
+    return scope.file_changed(loaded.path, loaded.sidecars)
 
 
 def _message(rule: CustomRule) -> str:
@@ -317,24 +405,28 @@ def lint_custom(
     loaded: LoadedAsset,
     rules: Iterable[CustomRule],
     *,
-    changed: frozenset[Path] | None,
+    scope: LintScope | None = None,
     report: bool = False,
 ) -> Iterator[LintFinding]:
     """Yield one finding per custom rule that applies to ``loaded`` and
-    fails."""
+    fails: at the rule's severity where it is enforced (and always in
+    ``report`` mode), otherwise as ``info`` marked "not enforced here"."""
     kind = loaded.envelope.asset
     document: dict[str, Any] | None = None
     for rule in rules:
         if kind not in rule.kinds:
             continue
-        if not report and rule.scope == "changed":
-            if changed is None or not _is_changed(loaded, changed):
-                continue
         if document is None:
             document = _document(loaded)
         if any(is_filled(resolve_path(document, p), rule.min_length) for p in rule.any_of):
             continue
-        yield LintFinding(rule_id=rule.id, severity=rule.severity, message=_message(rule))
+        message = _message(rule)
+        if report or _enforced(rule, loaded, scope):
+            yield LintFinding(rule_id=rule.id, severity=rule.severity, message=message)
+        else:
+            yield LintFinding(
+                rule_id=rule.id, severity="info", message=message + NOT_ENFORCED_SUFFIX,
+            )
 
 
 # ---------------------------------------------------------------------------
@@ -471,8 +563,11 @@ __all__ = [
     "CustomRule",
     "CustomRulesConfig",
     "DEFAULT_CUSTOM_RULES_PATH",
+    "DEFAULT_BOT_BRANCHES",
     "DEFAULT_SKIP_BRANCHES",
+    "NOT_ENFORCED_SUFFIX",
     "RULE_ID_PREFIX",
+    "apply_builtin_overrides",
     "branch_is_skipped",
     "check_rule_paths",
     "is_filled",

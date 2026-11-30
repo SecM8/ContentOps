@@ -113,6 +113,8 @@ contentops doctor
 
 You should see green for: python_version, python_deps, dotenv,
 auth_env, tenant_yml, detections_dir, detections_parse, git.
+`lint_custom_rules` is yellow until you add your own lint rules
+(`contentops doctor --fix` copies the example; see step 8).
 `token_acquisition` is skipped by default; pass `--auth` to test it.
 
 If anything is red, **fix that before doing anything else**.
@@ -191,6 +193,14 @@ workflow runs `contentops apply --changed-since <prev SHA>` and
 your rule lands in production.
 
 ---
+
+### 8. Your first import and lint
+
+The first `collect` pull request brings in every rule from your tenant. Lint shows everything on it, but only a file that does not load fails it (it would never deploy). Open the run page: the lint summary lists every rule with its count and, under **Start here**, the files with errors and how to fix them. After that, a pull request that changes detections is linted on the detections it changes.
+
+- `contentops doctor --fix` gives you starter custom lint rules (`config/lint_custom.yml`, from the shipped example).
+- `contentops lint --changed` runs the same check as your pull request, locally.
+- [Custom lint rules and what a PR is linted on](reference/custom-lint-rules.md).
 
 ## Day 2 — Alert tracking (optional)
 

@@ -275,7 +275,7 @@ KQL rules in [`contentops/lint/kql.py`](../../contentops/lint/kql.py):
 |--------|----------|---------|
 | KQL001 | error    | Unbalanced brackets `()`, `[]`, `{}` (after stripping strings + comments). |
 | KQL002 | error    | Unterminated string at EOF (handles Kusto verbatim `@"..."` escapes). |
-| KQL003 | error    | Empty / comment-only query. |
+| KQL003 | error    | Empty / comment-only query, or a query field that is missing or null (Sentinel analytic kinds without a query — Fusion, MLBehaviorAnalytics, ThreatIntelligence, MicrosoftSecurityIncidentCreation — are exempt). |
 | KQL004 | warning  | `project *` (forces reading every column). |
 | KQL005 | warning  | Bare `\| take` with no number. KQL101 (policy tier, also a warning) catches the operator regardless of argument; KQL005 calls out the bare form separately at the heuristic tier. |
 | KQL006 | warning  | `evaluate bag_unpack` (expensive). |

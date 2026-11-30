@@ -303,7 +303,7 @@ Total: **8** asset kinds (detection-engineering taxonomy plus support assets).
 
 ## Tests
 
-Unit: **217** files, **2675** test functions. Integration: **13** files, **19** test functions.
+Unit: **221** files, **2723** test functions. Integration: **13** files, **19** test functions.
 
 ### Unit tests (`tests/v2/`)
 
@@ -396,6 +396,7 @@ Unit: **217** files, **2675** test functions. Integration: **13** files, **19** 
 | `tests/v2/test_doctor_fix.py` | 16 |
 | `tests/v2/test_doctor_handler_matrix_classifier.py` | 6 |
 | `tests/v2/test_doctor_handler_matrix_iteration.py` | 4 |
+| `tests/v2/test_doctor_lint_rules.py` | 8 |
 | `tests/v2/test_doctor_message_split.py` | 4 |
 | `tests/v2/test_doctor_multi_workspace.py` | 3 |
 | `tests/v2/test_doctor_output.py` | 3 |
@@ -430,15 +431,18 @@ Unit: **217** files, **2675** test functions. Integration: **13** files, **19** 
 | `tests/v2/test_lifecycle_promote.py` | 53 |
 | `tests/v2/test_lint.py` | 27 |
 | `tests/v2/test_lint_advisory_severities.py` | 4 |
-| `tests/v2/test_lint_annotations.py` | 13 |
+| `tests/v2/test_lint_annotations.py` | 14 |
+| `tests/v2/test_lint_builtin_overrides.py` | 6 |
 | `tests/v2/test_lint_coverage.py` | 8 |
-| `tests/v2/test_lint_custom_rules.py` | 39 |
+| `tests/v2/test_lint_custom_rules.py` | 42 |
 | `tests/v2/test_lint_graduated_strict.py` | 10 |
 | `tests/v2/test_lint_legacy_graph_keys.py` | 7 |
+| `tests/v2/test_lint_missing_query.py` | 5 |
 | `tests/v2/test_lint_new_rules.py` | 23 |
 | `tests/v2/test_lint_payload002_slug_truncation.py` | 13 |
 | `tests/v2/test_lint_payload_defender.py` | 14 |
 | `tests/v2/test_lint_query_length.py` | 8 |
+| `tests/v2/test_lint_scope.py` | 25 |
 | `tests/v2/test_lint_strict.py` | 13 |
 | `tests/v2/test_lint_strict_config.py` | 13 |
 | `tests/v2/test_lint_strict_dotnet.py` | 5 |

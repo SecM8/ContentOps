@@ -89,9 +89,10 @@ python -m contentops doctor
 
 **Expect:** **exit 0**, nothing red. Five **PASS** (green) —
 `python_version`, `python_deps`, `detections_dir`, `detections_parse`,
-`git` — and four **WARN** (yellow), all expected on a fresh offline clone:
+`git` — and five **WARN** (yellow), all expected on a fresh offline clone:
 `dotenv` (no `.env`), `auth_env` (no Azure creds), `tenant_yml` (no
-`config/tenant.yml` yet — only needed for tenant calls), and
+`config/tenant.yml` yet — only needed for tenant calls),
+`lint_custom_rules` (no `config/lint_custom.yml`; optional), and
 `token_acquisition` (skipped unless you pass `--auth`). No Azure call.
 
 **Say:** "`doctor` is the install sanity check. The yellow lines are the

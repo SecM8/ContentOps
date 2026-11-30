@@ -15,6 +15,18 @@ from the commit history.
 
 ### Upgrading
 
+- **Pull requests are linted on what they change.** `validate.yml` already
+  passes `--changed-since origin/<base>`. A person's pull request that
+  changes only detections now shows and enforces lint findings for the
+  detections it changes (plus PAYLOAD007/009, which a change can trigger
+  elsewhere). Untouched files are counted in one "Not shown" line. A PR
+  can only get greener, never redder. Full lint, as before, still runs
+  on the pipeline's own PRs (imports), on PRs that change anything
+  outside `detections/`, and nightly on main (`lint-regression`, still
+  failing on errors). `config/lint_custom.yml`: `skip_branches` is now
+  `bot_branches` (the old name is still read); custom rules no longer
+  skip those branches but only inform there. See
+  [`docs/reference/custom-lint-rules.md`](docs/reference/custom-lint-rules.md).
 - **New support kinds default to `monitor`.** With an untouched tenant
   secret the next scheduled `drift.yml` / `collect.yml` run proposes
   every portal automation rule as a new file; `apply` skips the new
@@ -35,6 +47,21 @@ from the commit history.
 
 ### Added
 
+- **Built-in rule severities per deployment.** `builtin:` in
+  `config/lint_custom.yml` sets the severity of built-in warning and info
+  rules (e.g. `META001: info` to quiet it, `META004: error` to require
+  references). Error rules cannot be changed, an escalated error
+  (`policy.scaffoldStrict`) is never lowered, and there is no "off".
+- **`contentops doctor` checks `config/lint_custom.yml`.** WARN when there
+  is none (optional), FAIL when it does not load (lint would fail too).
+  `doctor --fix` copies `config/lint_custom.yml.example` into place for a
+  new deployment; it never overwrites an existing file.
+- **Lint run summary, `--changed`, first import.** Inside Actions, lint
+  appends a summary to the run page (scope, one row per rule, "start
+  here" with the files with errors and a fix hint per rule).
+  `contentops lint --changed` runs a pull request's check locally against
+  the merge base. A first import (the base holds no detection files yet)
+  reports every finding and fails only on a file that does not load.
 - **Lint findings on the pull request diff.** Inside GitHub Actions,
   `contentops lint` prints workflow-command annotations
   (`::error file=...,line=...,title=<rule>::...`), so a finding shows on
@@ -381,6 +408,12 @@ from the commit history.
 
 ### Fixed
 
+- **A missing or null query now fails lint (KQL003).** An empty,
+  whitespace-only or comment-only query was already KQL003, but a query
+  field that was absent or `null` skipped every KQL rule: lint passed
+  and only `plan` rejected the file with a schema error. Sentinel
+  analytic kinds that carry no query (Fusion, MLBehaviorAnalytics,
+  ThreatIntelligence, MicrosoftSecurityIncidentCreation) are exempt.
 - **Defender payload model follows the current Graph schema.** Graph
   deprecates `alertTemplate.impactedAssets` in favour of `entityMappings`
   and `schedule.period` in favour of `frequency`; the v1.0 resource types
