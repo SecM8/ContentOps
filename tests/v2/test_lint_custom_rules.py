@@ -552,10 +552,16 @@ def test_shipped_example_is_valid() -> None:
     assert check_rule_paths(config.rules, []) == []
 
 
+_SYNC_ALLOWLIST = Path(__file__).resolve().parents[2] / ".github" / "sync-allowlist.txt"
+
+
+@pytest.mark.skipif(
+    not _SYNC_ALLOWLIST.is_file(),
+    reason="sync-allowlist.txt exists only in the source repo (the mirror strips it)",
+)
 def test_example_ships_to_the_public_mirror() -> None:
     """public-sync.yml copies only allowlisted paths; the example must be one."""
-    allowlist = Path(__file__).resolve().parents[2] / ".github" / "sync-allowlist.txt"
-    lines = allowlist.read_text(encoding="utf-8").splitlines()
+    lines = _SYNC_ALLOWLIST.read_text(encoding="utf-8").splitlines()
     assert "config/lint_custom.yml.example" in lines
     assert "config/lint_custom.yml" not in lines
 
