@@ -207,6 +207,7 @@ Total: **8** asset kinds (detection-engineering taxonomy plus support assets).
 
 | Rule ID | Severity | Module |
 |---|---|---|
+| `CUSTOM000` | error | `contentops.lint.custom_rules` |
 | `ENVELOPE001` | error | `contentops.lint.runner` |
 | `KQL000` | warning | `contentops.lint.strict` |
 | `KQL001` | error | `contentops.lint.kql` |
@@ -302,7 +303,7 @@ Total: **8** asset kinds (detection-engineering taxonomy plus support assets).
 
 ## Tests
 
-Unit: **215** files, **2622** test functions. Integration: **13** files, **19** test functions.
+Unit: **217** files, **2675** test functions. Integration: **13** files, **19** test functions.
 
 ### Unit tests (`tests/v2/`)
 
@@ -429,7 +430,9 @@ Unit: **215** files, **2622** test functions. Integration: **13** files, **19** 
 | `tests/v2/test_lifecycle_promote.py` | 53 |
 | `tests/v2/test_lint.py` | 27 |
 | `tests/v2/test_lint_advisory_severities.py` | 4 |
-| `tests/v2/test_lint_coverage.py` | 7 |
+| `tests/v2/test_lint_annotations.py` | 13 |
+| `tests/v2/test_lint_coverage.py` | 8 |
+| `tests/v2/test_lint_custom_rules.py` | 39 |
 | `tests/v2/test_lint_graduated_strict.py` | 10 |
 | `tests/v2/test_lint_legacy_graph_keys.py` | 7 |
 | `tests/v2/test_lint_new_rules.py` | 23 |

@@ -263,6 +263,12 @@ Envelope rule in [`contentops/lint/runner.py`](../../contentops/lint/runner.py):
 |-------------|----------|---------|
 | ENVELOPE001 | error    | A YAML file under the lint path that doesn't load as an envelope: invalid YAML (the finding carries its line), an empty file or a non-mapping, a missing `id` / `version` / `asset` / `status`, an unknown asset kind, or a field that fails validation (the first error, `+N more`). `plan` and `apply` echo "load error" and skip such a file, so it would never deploy. With `--asset`, a file whose `asset` names another valid kind is left to that kind's run. |
 
+Custom-rules file check in [`contentops/lint/custom_rules.py`](../../contentops/lint/custom_rules.py). The deployment's own rules (`CUSTOM-*`) live in `config/lint_custom.yml`; see [custom-lint-rules.md](custom-lint-rules.md).
+
+| ID          | Severity | Catches |
+|-------------|----------|---------|
+| CUSTOM000   | error    | A `config/lint_custom.yml` that doesn't load or validate: invalid YAML (with its line), an unknown key, a rule without a `CUSTOM-` id or with a duplicate id, an unknown asset kind, an invalid `severity` / `scope` / `min_length`, or a path that is neither a field of the kind's payload model nor used by any file of that kind (a typo; the message suggests the closest field). Reported on every run, so a broken file never switches checks off silently. |
+
 KQL rules in [`contentops/lint/kql.py`](../../contentops/lint/kql.py):
 
 | ID     | Severity | Catches |

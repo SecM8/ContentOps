@@ -35,6 +35,27 @@ from the commit history.
 
 ### Added
 
+- **Lint findings on the pull request diff.** Inside GitHub Actions,
+  `contentops lint` prints workflow-command annotations
+  (`::error file=...,line=...,title=<rule>::...`), so a finding shows on
+  the file in the PR's *Files changed* view, not only in the job log.
+  With `--changed-since` (as `validate.yml` runs it) every finding on a
+  changed file is annotated; elsewhere only findings that fail the run
+  and `CUSTOM000`. `--annotations auto|on|off` (default `auto` = on when
+  `GITHUB_ACTIONS=true`); annotations never change the exit code.
+- **Custom lint rules (`config/lint_custom.yml`).** A deployment lists
+  its own checks without code: per asset kind, a list of fields of which
+  at least one must be filled (e.g. a description), with `severity`
+  (`error` fails lint, `warning` / `info` only report), an optional
+  `min_length` and `scope`. `scope: changed` (default) checks only the
+  detections a pull request adds or changes: `validate.yml` passes the
+  new `contentops lint --changed-since origin/<base>`. Custom rules skip
+  the pipeline's own drift / collect / emergency-disable / lock PRs
+  (`skip_branches`). A broken file or a field path that no model or file
+  knows (a typo) is the new `CUSTOM000` error. `--custom-report` shows
+  how many existing detections would fail, without failing. Example:
+  `config/lint_custom.yml.example`; reference:
+  [`docs/reference/custom-lint-rules.md`](docs/reference/custom-lint-rules.md).
 - **`sentinel_automation_rule` asset kind.** Sentinel automation rules —
   including incident-suppression (close) rules — as code:
   `Microsoft.SecurityInsights/automationRules` (api `2025-09-01`), ETag

@@ -286,6 +286,10 @@ _RULE_REGISTRY: tuple[tuple[str, str, str], ...] = (
     ("KQL000", "warning", "contentops.lint.strict"),
     # A detections/ YAML file that doesn't load as an envelope.
     ("ENVELOPE001", "error", "contentops.lint.runner"),
+    # A broken config/lint_custom.yml (bad YAML, unknown key, a rule path
+    # no model or file knows). The rules it defines (CUSTOM-*) are each
+    # deployment's own and are not part of this registry.
+    ("CUSTOM000", "error", "contentops.lint.custom_rules"),
     ("KQL001", "error",   "contentops.lint.kql"),
     ("KQL002", "error",   "contentops.lint.kql"),
     ("KQL003", "error",   "contentops.lint.kql"),

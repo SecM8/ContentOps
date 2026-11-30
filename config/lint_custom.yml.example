@@ -1,0 +1,57 @@
+# Your own lint rules for `contentops lint`.
+#
+# Copy to `config/lint_custom.yml` and commit it in your deployment.
+# The public mirror never carries your copy (real config/*.yml files are
+# stripped); only this example ships.
+#
+# Full reference: docs/reference/custom-lint-rules.md
+#
+# Each rule names asset kinds and a list of fields (`any_of`). The rule
+# passes when AT LEAST ONE field is filled. Empty text, whitespace and
+# `TODO` scaffold text count as empty. To require a single field, list
+# just that one.
+#
+# severity: error   -> `contentops lint` exits 1, the validate check goes red
+#           warning -> reported, the run continues
+#           info    -> reported, the run continues
+#
+# scope:    changed -> only the detections a pull request adds or changes
+#                      (validate passes --changed-since origin/<base>);
+#                      existing, untouched detections are not checked
+#           all     -> every detection on every run
+#
+# A broken file, or a field path that is not a field of that kind and
+# used by no file of that kind (a typo), is reported as CUSTOM000 (error).
+#
+# To see how many existing detections would fail, without failing:
+#   contentops lint --custom-report
+
+schema_version: 1
+
+# No custom rule runs on pull requests from branches starting with these
+# prefixes: the pipeline's own drift, collect, emergency-disable and lock
+# PRs, whose content comes from the tenant or is an urgent status change.
+# This is the default when the key is absent; `[]` checks every branch.
+skip_branches: [drift/, collect/, emergency-disable/, lock/]
+
+rules:
+  - id: CUSTOM-DESC-DEFENDER          # must start with CUSTOM-
+    kinds: [defender_custom_detection]
+    any_of:
+      - payload.description                                  # the rule's own description
+      - payload.detectionAction.alertTemplate.description    # the alert's description
+      - metadata.description                                 # ContentOps envelope field
+    severity: error
+    scope: changed
+    # min_length: 20                  # optional: shorter text counts as empty
+    message: Add a description to the rule or to its alert.
+
+  - id: CUSTOM-DESC-SENTINEL
+    kinds: [sentinel_analytic]
+    any_of:
+      - payload.description
+      - payload.alertDetailsOverride.alertDescriptionFormat
+      - metadata.description
+    severity: error
+    scope: changed
+    message: Add a description to the analytic rule.

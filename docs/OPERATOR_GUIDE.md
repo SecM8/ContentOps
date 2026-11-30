@@ -222,6 +222,7 @@ Doc: [`reference/feature-catalog.md`](reference/feature-catalog.md).
 |---|---|---|
 | `validate.yml` | Pydantic schema error, missing metadata block, dependency-graph violation | Read the error; usually one envelope. Run `contentops plan` locally. |
 | `validate.yml` (lint step) | KQL bracket mismatch, `union *`, `templateVersion` without `alertRuleTemplateName`, etc. | Run `contentops lint --severity error` locally. Lint rule reference in [`reference/feature-catalog.md`](reference/feature-catalog.md#lint-rules). |
+| `validate.yml` (lint step, `CUSTOM-*` / `CUSTOM000`) | One of your own rules in `config/lint_custom.yml` failed on a detection this PR changed, or the rules file is broken. | Run `contentops lint --changed-since origin/main` locally. See [`reference/custom-lint-rules.md`](reference/custom-lint-rules.md). The finding is also shown on the file in the PR's *Files changed* view. |
 | `coverage.yml` | Posts a comment; never gates on its own. | n/a — just a heads-up. |
 | `ci.yml` | Unit test failure, pip-audit vulnerability | Run `pytest -q --ignore=tests/integration` locally. |
 
@@ -727,6 +728,7 @@ governance evidence can grep for missing or stale runbook URLs.
 
 - [`reference/architecture.md`](reference/architecture.md) — handler protocol, envelope schema, audit + state, end-to-end flow.
 - [`reference/envelope-schema.md`](reference/envelope-schema.md) — canonical reference for every envelope/metadata field, lint rules guarding each, and the FalconFriday worked example.
+- [`reference/custom-lint-rules.md`](reference/custom-lint-rules.md) — your own lint rules in `config/lint_custom.yml` (required fields, severity, changed-only, bot branches, `--custom-report`).
 - [`../DESIGN.md`](../DESIGN.md) — full design doc (1100+ lines). Long.
 
 ### Operations

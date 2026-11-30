@@ -25,6 +25,14 @@ inputs:
     description: Promote warnings to errors
     required: false
     default: 'false'
+  changed-since:
+    description: >
+      Git ref for `contentops lint --changed-since`. Custom rules in
+      config/lint_custom.yml with `scope: changed` then check only the
+      detections changed since this ref; empty skips them. Built-in
+      rules always check every file.
+    required: false
+    default: ''
   pre-pr-refresh:
     description: >
       Run pre-PR schema refresh from live Sentinel + Defender XDR
@@ -79,9 +87,13 @@ runs:
       env:
         LINT_PATH: ${{ inputs.path }}
         FAIL_ON_WARN: ${{ inputs.fail-on-warn }}
+        CHANGED_SINCE: ${{ inputs.changed-since }}
       run: |
         ARGS=( "--path" "$LINT_PATH" "--strict" )
         if [ "$FAIL_ON_WARN" = "true" ]; then
           ARGS+=("--fail-on-warn")
+        fi
+        if [ -n "$CHANGED_SINCE" ]; then
+          ARGS+=("--changed-since" "$CHANGED_SINCE")
         fi
         contentops lint "${ARGS[@]}"

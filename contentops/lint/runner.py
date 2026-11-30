@@ -16,6 +16,7 @@ from contentops.core.asset import KQL_FIELDS_BY_ASSET, NON_DETECTION_ASSETS, Ass
 from contentops.core.discovery import iter_loaded_assets
 from contentops.core.handler import LoadedAsset
 from contentops.core.metadata import RuleMetadata
+from contentops.lint.custom_rules import CustomLintRun, check_rule_paths, lint_custom
 from contentops.lint.kql import LintFinding, lint_kql
 from contentops.lint.metadata_rules import _SUPPORT_ASSET_META_RULES, lint_metadata
 from contentops.lint.payload import lint_payload
@@ -181,6 +182,7 @@ def lint_assets(
     *,
     asset_filter: Asset | None = None,
     strict_policy: bool = False,
+    custom: CustomLintRun | None = None,
 ) -> list[LintedFile]:
     """Lint every asset under ``detections_path``.
 
@@ -193,6 +195,12 @@ def lint_assets(
 
     A file that doesn't load as an envelope is reported as an
     ENVELOPE001 error in discovery order, not skipped.
+
+    ``custom`` applies the user-defined rules from
+    ``config/lint_custom.yml`` (see ``contentops.lint.custom_rules``).
+    ``None`` (the default, used by ``contentops new`` and unit tests)
+    applies none. Problems with the rules file are reported as one
+    ``LintedFile`` for ``custom.config_path``.
     """
     results: list[LintedFile] = []
     # Support-asset envelopes, collected for the repo-wide pass
@@ -246,6 +254,12 @@ def lint_assets(
             support_loaded.append(loaded)
         findings.extend(meta_findings)
 
+        if custom is not None and custom.rules_active:
+            findings.extend(lint_custom(
+                loaded, custom.config.rules,
+                changed=custom.changed, report=custom.report,
+            ))
+
         query = _query_for(loaded)
         if query is not None:
             findings.extend(lint_kql(query, kind=kind))
@@ -288,6 +302,19 @@ def lint_assets(
                 lf = LintedFile(path=path, asset=asset, findings=list(extra))
                 results.append(lf)
                 by_path[path] = lf
+
+    # CUSTOM000 - problems with the custom rules file, including rule
+    # paths that no model and no file of that kind knows (typos). The
+    # path check needs every loaded envelope, so it runs here.
+    if custom is not None:
+        config_findings = [
+            *custom.config_findings,
+            *check_rule_paths(custom.config.rules, all_loaded),
+        ]
+        if config_findings:
+            results.append(LintedFile(
+                path=custom.config_path, asset=None, findings=config_findings,
+            ))
 
     # KQLOVERRIDE004 - validate snippet files in overrides/. Snippet
     # files have no Asset kind, so ``LintedFile.asset`` is ``None``

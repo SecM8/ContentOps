@@ -1,0 +1,63 @@
+# SPDX-FileCopyrightText: 2026 KustoKing / SecM8
+# SPDX-License-Identifier: Apache-2.0
+
+"""GitHub Actions annotations for lint findings.
+
+A workflow-command line such as
+``::error file=detections/x.yml,line=7,title=KQL001::message`` makes
+GitHub show the finding on that file in the pull request diff, not only
+in the job log. ``contentops lint`` prints one next to each selected
+finding when it runs inside Actions (``--annotations auto``).
+
+Escaping follows GitHub's workflow-command rules: ``%``, CR and LF in
+the message; additionally ``:`` and ``,`` in property values. Escaping
+CR / LF also means no finding text can start a second command line.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from pathlib import Path
+
+from contentops.lint.kql import LintFinding
+
+ANNOTATION_MODES: tuple[str, ...] = ("auto", "on", "off")
+
+_COMMANDS = {"error": "error", "warning": "warning", "info": "notice"}
+
+
+def _escape_data(text: str) -> str:
+    return text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+
+
+def _escape_property(text: str) -> str:
+    return _escape_data(text).replace(":", "%3A").replace(",", "%2C")
+
+
+def _display_path(path: Path, repo_root: Path) -> str:
+    try:
+        return path.resolve().relative_to(repo_root.resolve()).as_posix()
+    except ValueError:
+        return path.as_posix()
+
+
+def format_annotation(path: Path, finding: LintFinding, *, repo_root: Path) -> str:
+    """One workflow-command line for ``finding`` on ``path``."""
+    command = _COMMANDS.get(finding.severity, "notice")
+    properties = [f"file={_escape_property(_display_path(path, repo_root))}"]
+    if finding.line is not None:
+        properties.append(f"line={finding.line}")
+    properties.append(f"title={_escape_property(finding.rule_id)}")
+    return f"::{command} {','.join(properties)}::{_escape_data(finding.message)}"
+
+
+def annotations_enabled(mode: str, environ: Mapping[str, str]) -> bool:
+    """``auto`` means on inside GitHub Actions (``GITHUB_ACTIONS=true``)."""
+    if mode == "on":
+        return True
+    if mode == "off":
+        return False
+    return environ.get("GITHUB_ACTIONS", "").strip().lower() == "true"
+
+
+__all__ = ["ANNOTATION_MODES", "annotations_enabled", "format_annotation"]

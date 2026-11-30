@@ -85,6 +85,12 @@ jobs:
           # baseline (tools/kql_strict/schemas*.json), which
           # kql-schemas-refresh.yml refreshes on its own schedule.
           pre-pr-refresh: 'false'
+          # Custom rules (config/lint_custom.yml) with `scope: changed`
+          # check only the detections this pull request adds or changes.
+          # The checkout is the PR merge commit, so the diff against the
+          # base branch is exactly the PR. GITHUB_HEAD_REF (set by
+          # Actions) lets lint skip the pipeline's own bot PRs.
+          changed-since: origin/${{ github.base_ref }}
 
       - name: contentops plan (dependency check enforced)
         # The plan step blocks merge on dependency-graph violations.

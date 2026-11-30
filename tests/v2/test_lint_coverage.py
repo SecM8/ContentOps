@@ -202,6 +202,9 @@ _EXPECTED_SEVERITIES: dict[str, str] = {
     # A detections/ file that doesn't load as an envelope
     # (contentops/lint/runner.py); filesystem-driven, pinned below.
     "ENVELOPE001": "error",
+    # A broken config/lint_custom.yml (contentops/lint/custom_rules.py);
+    # filesystem-driven, pinned below.
+    "CUSTOM000": "error",
     # KQL heuristics in contentops/lint/kql.py
     "KQL001": "error",      # unbalanced brackets
     "KQL002": "error",      # unterminated string
@@ -461,6 +464,16 @@ def test_envelope001_emits_error(tmp_path) -> None:
     [finding] = linted.findings
     assert finding.rule_id == "ENVELOPE001"
     assert finding.severity == _EXPECTED_SEVERITIES["ENVELOPE001"]
+
+
+def test_custom000_emits_error(tmp_path) -> None:
+    """CUSTOM000 is filesystem-driven: a rules file that doesn't load."""
+    from contentops.lint.custom_rules import load_custom_rules
+    rules_file = tmp_path / "lint_custom.yml"
+    rules_file.write_text("rules: [unclosed\n", encoding="utf-8")
+    _config, [finding] = load_custom_rules(rules_file)
+    assert finding.rule_id == "CUSTOM000"
+    assert finding.severity == _EXPECTED_SEVERITIES["CUSTOM000"]
 
 
 def test_payload015_does_not_promise_that_an_import_drops_the_old_keys() -> None:

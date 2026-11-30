@@ -83,6 +83,12 @@ def _isolate_from_local_config_and_env(monkeypatch, tmp_path):
     #    credential built under another test's env vars never leaks in.
     from contentops.utils import auth as _auth
     _auth._reset_credential_cache()
+    # 6) Clear the GitHub Actions context CI sets for the test job itself:
+    #    GITHUB_ACTIONS switches lint annotations on (extra `::` lines in
+    #    CLI output) and GITHUB_HEAD_REF can match a custom-rule
+    #    skip_branches prefix. Tests that need them set them again.
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    monkeypatch.delenv("GITHUB_HEAD_REF", raising=False)
     yield
     _auth._reset_credential_cache()
 
