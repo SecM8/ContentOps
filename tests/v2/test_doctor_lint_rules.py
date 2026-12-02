@@ -109,3 +109,16 @@ def test_a_path_typo_fails_doctor_as_it_fails_lint(tmp_path: Path) -> None:
     result = _check_lint_custom_rules()
     assert result.status == "FAIL", result
     assert "payload.description" in result.detail  # the suggestion
+
+
+def test_doctor_detail_stays_on_one_line(tmp_path: Path) -> None:
+    # A rule id with a line break must not reach the log as a new line
+    # (a line starting with :: is a GitHub workflow command).
+    (_config_dir(tmp_path) / "lint_custom.yml").write_text(
+        'rules:\n  - id: "CUSTOM-A\\n::error::injected"\n'
+        "    kinds: [sentinel_analytic]\n    any_of: [payload.description]\n",
+        encoding="utf-8",
+    )
+    result = _check_lint_custom_rules()
+    assert result.status == "FAIL", result
+    assert "\n" not in result.detail and "::error" not in result.detail, result.detail

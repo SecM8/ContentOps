@@ -37,6 +37,7 @@ from __future__ import annotations
 
 import collections.abc
 import difflib
+import re
 import types
 import typing
 from dataclasses import dataclass, field
@@ -66,6 +67,9 @@ NOT_ENFORCED_SUFFIX = " (not enforced here)"
 
 CONFIG_RULE_ID = "CUSTOM000"
 RULE_ID_PREFIX = "CUSTOM-"
+# A rule id is a name: it appears in log lines, annotations and tables,
+# so it holds no spaces, line breaks or markup characters.
+_RULE_ID_PATTERN = re.compile(r"CUSTOM-[A-Za-z0-9_.-]+")
 SEVERITIES: tuple[str, ...] = ("error", "warning", "info")
 SCOPES: tuple[str, ...] = ("changed", "all")
 _PATH_ROOTS: tuple[str, ...] = ("payload", "metadata")
@@ -209,7 +213,11 @@ def _rule_problems(raw: Any, index: int) -> tuple[CustomRule | None, list[str]]:
         return None, [f"rules[{index}] is not a mapping"]
 
     rule_id = raw.get("id")
-    label = f"rules[{index}]" + (f" ({rule_id})" if isinstance(rule_id, str) else "")
+    if isinstance(rule_id, str):
+        shown = rule_id if _RULE_ID_PATTERN.fullmatch(rule_id) else repr(rule_id)
+        label = f"rules[{index}] ({shown})"
+    else:
+        label = f"rules[{index}]"
     problems: list[str] = []
 
     for key in sorted(set(raw) - _RULE_KEYS, key=str):
@@ -219,6 +227,11 @@ def _rule_problems(raw: Any, index: int) -> tuple[CustomRule | None, list[str]]:
         problems.append(f"{label}: id is required")
     elif not rule_id.startswith(RULE_ID_PREFIX) or rule_id == RULE_ID_PREFIX:
         problems.append(f"{label}: id must start with {RULE_ID_PREFIX!r} (got {rule_id!r})")
+    elif not _RULE_ID_PATTERN.fullmatch(rule_id):
+        problems.append(
+            f"{label}: id may hold only letters, digits, '-', '_' and '.' after "
+            f"{RULE_ID_PREFIX!r} (got {rule_id!r})"
+        )
 
     kinds: list[Asset] = []
     raw_kinds = raw.get("kinds")

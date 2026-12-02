@@ -599,14 +599,16 @@ rules:
 
 
 def test_the_summary_table_escapes_pipes(tmp_path: Path) -> None:
-    _write(tmp_path, _analytic("no-desc", description=None))
-    _rules_file(tmp_path, _DESC_RULE.format(scope="all").replace("CUSTOM-DESC", "CUSTOM-A|B"))
-    summary = tmp_path / "summary.md"
-    _lint("--summary-file", str(summary))
-    rows = [l for l in summary.read_text(encoding="utf-8").splitlines() if "CUSTOM-A" in l and l.startswith("|")]
-    assert rows, summary.read_text(encoding="utf-8")
-    # Five cells: the pipe in the id is escaped, not a column break.
-    assert all(l.replace("\\|", "").count("|") == 6 for l in rows), rows
+    # Custom rule ids cannot hold a pipe any more; the table still
+    # escapes one, whatever produces the rule id.
+    from contentops.lint.kql import LintFinding
+    from contentops.lint.summary import ShownFinding, render_summary
+    text = render_summary(
+        scope_line="x", shown=[ShownFinding(tmp_path / "r.yml", LintFinding("KQL|X", "error", "m"), True)],
+        hidden=None, custom_messages={}, repo_root=tmp_path,
+    )
+    rows = [l for l in text.splitlines() if "KQL" in l and l.startswith("|")]
+    assert rows and all(l.replace("\\|", "").count("|") == 6 for l in rows), rows
 
 
 @pytest.mark.parametrize("marker", ["::error file=x.yml::injected", "##[error]injected"])

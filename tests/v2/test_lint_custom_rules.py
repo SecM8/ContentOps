@@ -725,3 +725,22 @@ rules:
     config, findings = load_custom_rules(_config(tmp_path, body))
     assert findings == [], findings
     assert [(r.severity, r.scope) for r in config.rules] == [("info", "all")]
+
+
+@pytest.mark.parametrize("rule_id", ["CUSTOM-A|B", "CUSTOM-A B", "CUSTOM-A\n::error::x", "CUSTOM-"])
+def test_a_rule_id_with_other_characters_is_custom000(tmp_path: Path, rule_id: str) -> None:
+    doc = {"rules": [
+        {"id": rule_id, "kinds": ["sentinel_analytic"], "any_of": ["payload.description"]},
+        {"id": "CUSTOM-Ok.2_x-y", "kinds": ["sentinel_analytic"], "any_of": ["payload.description"]},
+    ]}
+    config, findings = load_custom_rules(_config(tmp_path, yaml.safe_dump(doc)))
+    assert [r.id for r in config.rules] == ["CUSTOM-Ok.2_x-y"]
+    problems = [f for f in findings if f.rule_id == "CUSTOM000"]
+    assert problems and all("\n" not in f.message for f in problems), findings
+
+
+@pytest.mark.parametrize("rule_id", ["CUSTOM-_DESC", "CUSTOM-.DESC", "CUSTOM--DESC", "CUSTOM-9"])
+def test_a_rule_id_may_start_its_name_with_any_allowed_character(tmp_path: Path, rule_id: str) -> None:
+    doc = {"rules": [{"id": rule_id, "kinds": ["sentinel_analytic"], "any_of": ["payload.description"]}]}
+    config, findings = load_custom_rules(_config(tmp_path, yaml.safe_dump(doc)))
+    assert findings == [] and [r.id for r in config.rules] == [rule_id], findings

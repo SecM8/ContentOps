@@ -468,6 +468,10 @@ from the commit history.
     only when the sidecars are unknown.
   - A file name that is not UTF-8 (Linux) no longer stops lint when it
     prints or writes the run summary; its bytes show as `\udcXX`.
+  - A custom rule id may hold only letters, digits, `-`, `_` and `.`
+    after `CUSTOM-` (`CUSTOM000` otherwise), and `contentops doctor`
+    prints its rules-file problem on one line, so a rule id cannot
+    act as a GitHub workflow command in the log.
 - **A missing or null query now fails lint (KQL003).** An empty,
   whitespace-only or comment-only query was already KQL003, but a query
   field that was absent or `null` skipped every KQL rule: lint passed

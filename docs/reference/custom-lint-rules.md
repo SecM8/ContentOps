@@ -127,7 +127,7 @@ Problems with the file itself are reported as **`CUSTOM000`** (error), on every 
 
 - invalid YAML (with the line), including a key given twice, such as a second `rules:` block (plain YAML would keep only the last one);
 - an unknown key;
-- an id without `CUSTOM-`, or a duplicate id;
+- an id without `CUSTOM-`, an id with other characters than letters, digits, `-`, `_` and `.`, or a duplicate id;
 - an unknown kind;
 - a bad `severity`, `scope` or `min_length`;
 - a `builtin:` entry for an error rule, an unknown rule or an unknown level;

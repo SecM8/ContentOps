@@ -174,6 +174,7 @@ def _check_lint_custom_rules() -> CheckResult:
     on it too. A missing file is only a warning: custom lint rules are
     optional, and ``doctor --fix`` copies the shipped example."""
     from contentops.lint.custom_rules import DEFAULT_CUSTOM_RULES_PATH, load_custom_rules
+    from contentops.lint.summary import one_line  # log-safe: one line, no ::
 
     path = DEFAULT_CUSTOM_RULES_PATH
     if not path.is_file():
@@ -192,7 +193,7 @@ def _check_lint_custom_rules() -> CheckResult:
         more = f" (+{len(findings) - 1} more)" if len(findings) > 1 else ""
         return CheckResult(
             "lint_custom_rules", "FAIL",
-            f"CUSTOM000: {findings[0].message}{more}",
+            f"CUSTOM000: {one_line(findings[0].message)}{more}",
         )
     return CheckResult(
         "lint_custom_rules", "PASS",
