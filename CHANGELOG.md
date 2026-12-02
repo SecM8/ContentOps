@@ -459,6 +459,15 @@ from the commit history.
     no longer reads as a first import; a Sentinel `kind` that is not
     text no longer stops the run; a custom rule can check a
     playbook's `payload.definitionFile`.
+  - `validate.yml` compares a pull request with the event's base
+    commit, not the moving tip of the base branch, so changes that land
+    on the base after the PR event (or before a re-run) are not counted
+    as part of the PR.
+  - A playbook with a known sidecar is changed only when that sidecar
+    or the envelope changes; the name-based guess (`<stem>.*`) is used
+    only when the sidecars are unknown.
+  - A file name that is not UTF-8 (Linux) no longer stops lint when it
+    prints or writes the run summary; its bytes show as `\udcXX`.
 - **A missing or null query now fails lint (KQL003).** An empty,
   whitespace-only or comment-only query was already KQL003, but a query
   field that was absent or `null` skipped every KQL rule: lint passed

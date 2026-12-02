@@ -52,19 +52,20 @@ class LintScope:
     bot_branch: bool = False
     first_import: bool = False
 
-    def file_changed(self, path: Path, sidecars: Iterable[Path] = ()) -> bool:
+    def file_changed(self, path: Path, sidecars: Iterable[Path] | None = None) -> bool:
         """True when ``path`` (or a file it is loaded with) changed.
 
-        A sidecar such as a playbook's ``<id>.workflow.json`` counts:
-        either the explicit ``sidecars`` or, when the caller has none, a
-        changed file next to ``path`` whose name starts with its stem."""
+        A sidecar such as a playbook's ``<id>.workflow.json`` counts.
+        ``sidecars`` lists them when they are known (an empty list: none);
+        only when they are unknown (``None``) does a changed file next to
+        ``path`` whose name starts with its stem count instead."""
         if self.changed is None:
             return False
         resolved = path.resolve()
         if resolved in self.changed:
             return True
-        if any(p.resolve() in self.changed for p in sidecars):
-            return True
+        if sidecars is not None:
+            return any(p.resolve() in self.changed for p in sidecars)
         stem_prefix = resolved.stem + "."
         return any(
             p.parent == resolved.parent and p.name.startswith(stem_prefix)

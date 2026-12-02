@@ -675,3 +675,51 @@ rules:
 """)
     result = _lint()
     assert "CUSTOM-PB-FILE" not in result.output, result.output
+
+
+def test_a_stem_named_file_does_not_mark_a_playbook_with_an_explicit_sidecar(tmp_path: Path) -> None:
+    # pb.yml loads shared.workflow.json; pb.workflow.json next to it is
+    # not its sidecar, so changing it does not change pb.yml.
+    _playbook(tmp_path, "shared.workflow.json")
+    stray = tmp_path / "detections" / "sentinel_playbook" / "pb.workflow.json"
+    stray.write_text("{}", encoding="utf-8")
+    _rules_file(tmp_path, """\
+schema_version: 1
+rules:
+  - id: CUSTOM-PB-DESC
+    kinds: [sentinel_playbook]
+    any_of: [metadata.description]
+    severity: error
+""")
+    _repo(tmp_path)
+    stray.write_text('{"changed": true}', encoding="utf-8")
+    result = _lint("--changed-since", "HEAD")
+    assert result.exit_code == 0, result.output
+    assert "pb.yml" not in _shown(result.output), result.output
+
+
+def test_unknown_sidecars_still_use_the_name_fallback(tmp_path: Path) -> None:
+    from contentops.lint.scope import LintScope
+    folder = (tmp_path / "detections" / "sentinel_playbook").resolve()
+    scope = LintScope("changed", "x", frozenset({folder / "pb.workflow.json"}))
+    assert scope.file_changed(folder / "pb.yml")            # sidecars unknown
+    assert not scope.file_changed(folder / "pb.yml", ())    # known: none
+    assert scope.file_changed(folder / "pb.yml", (folder / "pb.workflow.json",))
+
+
+def test_the_run_summary_is_written_when_a_name_is_not_utf8(tmp_path: Path, monkeypatch) -> None:
+    # On Linux a file name that is not UTF-8 reaches the summary with
+    # surrogate escapes; writing it must not stop lint.
+    _write(tmp_path, _analytic("rule"))
+    monkeypatch.setattr(
+        "contentops.cli.commands.lint.render_summary", lambda **_: "| rule-\udce9.yml |\n",
+    )
+    summary = tmp_path / "summary.md"
+    result = _lint("--summary-file", str(summary))
+    assert result.exception is None or isinstance(result.exception, SystemExit), repr(result.exception)
+    assert "rule-\\udce9.yml" in summary.read_text(encoding="utf-8")
+
+
+def test_log_text_keeps_undecodable_bytes_visible() -> None:
+    from contentops.lint.summary import safe_text
+    assert safe_text("detections/rule-\udce9.yml") == "detections/rule-\\udce9.yml"

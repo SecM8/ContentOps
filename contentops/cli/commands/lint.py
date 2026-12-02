@@ -428,7 +428,9 @@ def lint_cmd(
             repo_root=repo_root,
         )
         try:
-            with summary_file.open("a", encoding="utf-8") as fh:
+            # backslashreplace: a file name that is not UTF-8 stays visible
+            # (as \udcXX) instead of stopping the run.
+            with summary_file.open("a", encoding="utf-8", errors="backslashreplace") as fh:
                 fh.write(text)
         except OSError as exc:
             click.echo(f"Note: could not write the run summary to {summary_file} ({exc}).")

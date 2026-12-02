@@ -53,7 +53,7 @@ The shipped example reports a missing description as a `warning`. An empty or mi
 
 ## What lint checks on a pull request
 
-This applies to every lint rule, built-in and custom. `validate.yml` passes `--changed-since origin/<base branch>`, and lint picks one of two scopes:
+This applies to every lint rule, built-in and custom. `validate.yml` passes `--changed-since` the pull request's base commit (`github.event.pull_request.base.sha`, fixed for the run, so a base branch that moves on does not count as part of the PR), and lint picks one of two scopes:
 
 | The pull request | Lint shows and enforces |
 |---|---|

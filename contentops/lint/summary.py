@@ -104,7 +104,9 @@ def safe_text(text: str) -> str:
     (``::`` and the older ``##[``), so text from a detection or the
     rules file is never read as a command in the job log. The
     annotations lint prints on purpose are written separately."""
-    out = str(text)
+    # A Linux file name that is not UTF-8 carries surrogate escapes;
+    # show those bytes as \udcXX instead of failing to print them.
+    out = str(text).encode("utf-8", "backslashreplace").decode("utf-8")
     while "::" in out:
         out = out.replace("::", ": :")
     while "##[" in out:

@@ -303,7 +303,7 @@ Total: **8** asset kinds (detection-engineering taxonomy plus support assets).
 
 ## Tests
 
-Unit: **221** files, **2767** test functions. Integration: **13** files, **19** test functions.
+Unit: **221** files, **2771** test functions. Integration: **13** files, **19** test functions.
 
 ### Unit tests (`tests/v2/`)
 
@@ -442,7 +442,7 @@ Unit: **221** files, **2767** test functions. Integration: **13** files, **19** 
 | `tests/v2/test_lint_payload002_slug_truncation.py` | 13 |
 | `tests/v2/test_lint_payload_defender.py` | 14 |
 | `tests/v2/test_lint_query_length.py` | 8 |
-| `tests/v2/test_lint_scope.py` | 41 |
+| `tests/v2/test_lint_scope.py` | 45 |
 | `tests/v2/test_lint_strict.py` | 13 |
 | `tests/v2/test_lint_strict_config.py` | 13 |
 | `tests/v2/test_lint_strict_dotnet.py` | 5 |
