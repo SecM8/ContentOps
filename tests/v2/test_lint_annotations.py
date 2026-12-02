@@ -361,3 +361,45 @@ def test_a_query_inherited_through_a_merge_keeps_its_line(tmp_path: Path) -> Non
     result = _lint("--annotations", "on")
     assert "KQL001" in result.output, result.output
     assert _kql_annotation_line(result.output) == _line_of(path, "| where (EventID == 4625")
+
+
+def test_annotations_from_a_subfolder_name_the_repository_path(tmp_path: Path, monkeypatch) -> None:
+    _write(tmp_path, _sentinel("broken", query=_BROKEN_QUERY))
+    _git_repo(tmp_path)
+    monkeypatch.chdir(tmp_path / "detections")
+    result = CliRunner().invoke(
+        cli, ["lint", "--path", "sentinel_analytic", "--annotations", "on"],
+        env={"GITHUB_HEAD_REF": "", "GITHUB_ACTIONS": ""},
+    )
+    ann = [l for l in _annotations(result.output) if "KQL001" in l]
+    assert ann and "file=detections/sentinel_analytic/broken.yml," in ann[0], ann
+
+
+def _levels(lines: list[str]) -> dict[str, list[str]]:
+    out: dict[str, list[str]] = {}
+    for line in lines:
+        out.setdefault(line.split(" ", 1)[0].split("::", 2)[1], []).append(line)
+    return out
+
+
+def test_annotations_keep_the_important_findings_within_githubs_limit(tmp_path: Path) -> None:
+    # GitHub keeps the first 10 annotations of each level per step. Each
+    # file without a metadata block brings several META warnings; the
+    # KQL warnings must not be the ones that fall off.
+    for i in range(3):
+        _write_as_the_tool_does(tmp_path, _sentinel(f"takes-{i}", query="SecurityEvent\n| take 10\n"))
+    result = _lint("--annotations", "on", "--fail-on-warn")
+    levels = _levels(_annotations(result.output))
+    warnings = levels.get("warning", [])
+    assert len(warnings) == 10, warnings
+    assert sum("title=KQL101::" in l for l in warnings) == 3, warnings
+    assert any("more" in l for l in levels.get("notice", [])), levels.get("notice")
+
+
+def test_a_notice_slot_stays_free_for_the_left_out_count() -> None:
+    from contentops.lint.annotations import omitted_notice, select_annotations
+    items = [(Path("a.yml"), LintFinding("META006", "info", f"n{i}")) for i in range(12)]
+    kept, omitted = select_annotations(items)
+    # 9 notices plus the one that says 3 were left out: GitHub keeps 10.
+    assert len(kept) == 9 and omitted == {"notice": 3}
+    assert "3 more finding(s)" in omitted_notice(omitted)

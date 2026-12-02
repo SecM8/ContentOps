@@ -161,7 +161,16 @@ Findings from `--custom-report` are not annotated.
 Line numbers, in the annotation, the printed output and the run summary,
 are lines of the YAML file. A KQL finding points at its line inside the
 query: exactly for a `|` block (how ContentOps writes queries), and at
-the first line of the query for folded, plain or quoted text.
+the first line of the query for folded, plain or quoted text. File paths
+are repository paths, also when lint runs from a subfolder.
+
+GitHub keeps the first 10 annotations of each level (error, warning,
+notice) per step and drops the rest. Lint therefore prints errors first
+and, within a level, `ENVELOPE`, `KQL`, `CUSTOM` and `PAYLOAD` findings
+before the others (`META`), at most 10 per level, plus one notice that
+counts what it left out. The job log and the run summary list every
+finding. Other annotations in the same step, such as compiler warnings
+in a composite action, share the same 10.
 
 ## Options
 

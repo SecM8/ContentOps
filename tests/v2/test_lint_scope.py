@@ -635,3 +635,43 @@ def test_a_kind_folder_from_inside_detections_is_not_a_first_import(
     )
     assert "First import" not in result.output, result.output
     assert result.exit_code == 1, result.output
+
+
+def test_a_team_folder_inside_a_kind_is_not_a_first_import(tmp_path: Path) -> None:
+    flat = _write(tmp_path, _analytic("existing"))
+    team = flat.parent / "team"
+    team.mkdir()
+    flat.rename(team / flat.name)
+    _repo(tmp_path)
+    broken = _write(tmp_path, _analytic("new-broken", _BROKEN))
+    broken.rename(team / broken.name)
+    _git(tmp_path, "add", "-A")
+    result = _lint("--changed-since", "HEAD", "--path", "detections/sentinel_analytic/team")
+    assert "First import" not in result.output, result.output
+    assert result.exit_code == 1, result.output
+
+
+def test_a_kind_that_is_not_text_does_not_stop_lint(tmp_path: Path) -> None:
+    doc = _analytic("odd-kind")
+    doc["payload"]["kind"] = []
+    del doc["payload"]["query"]
+    _write(tmp_path, doc)
+    _write(tmp_path, _analytic("other"))
+    result = _lint()
+    assert result.exception is None or isinstance(result.exception, SystemExit), repr(result.exception)
+    assert "Lint summary:" in result.output, result.output
+
+
+def test_a_playbook_rule_can_require_definition_file(tmp_path: Path) -> None:
+    _playbook(tmp_path, "pb.workflow.json")
+    _rules_file(tmp_path, """\
+schema_version: 1
+rules:
+  - id: CUSTOM-PB-FILE
+    kinds: [sentinel_playbook]
+    any_of: [payload.definitionFile]
+    severity: error
+    scope: all
+""")
+    result = _lint()
+    assert "CUSTOM-PB-FILE" not in result.output, result.output

@@ -432,7 +432,14 @@ def is_filled(value: Any, min_length: int | None = None) -> bool:
 
 
 def _document(loaded: LoadedAsset) -> dict[str, Any]:
+    """The envelope as written, for custom checks. Discovery replaces a
+    playbook's ``definitionFile`` with the inlined ``definition``; the
+    authored field is put back (next to ``definition``) so a rule can
+    require either."""
     if loaded.raw is not None:
+        payload = loaded.raw.get("payload")
+        if loaded.sidecars and isinstance(payload, dict) and "definitionFile" not in payload:
+            return {**loaded.raw, "payload": {**payload, "definitionFile": loaded.sidecars[0].name}}
         return loaded.raw
     metadata = loaded.envelope.metadata
     return {

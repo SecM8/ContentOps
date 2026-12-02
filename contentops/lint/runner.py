@@ -224,7 +224,8 @@ def _query_required(loaded: LoadedAsset) -> bool:
         return False
     if asset is Asset.SENTINEL_ANALYTIC:
         from contentops.models import _SENTINEL_KIND_TO_MODEL
-        model = _SENTINEL_KIND_TO_MODEL.get(loaded.payload.get("kind"))
+        kind = loaded.payload.get("kind")
+        model = _SENTINEL_KIND_TO_MODEL.get(kind) if isinstance(kind, str) else None
         if model is None:
             return False
         field_info = model.model_fields.get("query")

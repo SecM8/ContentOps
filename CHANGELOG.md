@@ -449,6 +449,16 @@ from the commit history.
     mapping, is `CUSTOM000` too; overriding a merged key is still fine.
   - `contentops doctor` runs the same path typo check as lint, so a
     rules file that fails lint no longer passes doctor.
+  - Annotations respect GitHub's limit of 10 per level per step:
+    errors first, then `ENVELOPE`, `KQL`, `CUSTOM` and `PAYLOAD`
+    findings before `META`, plus one notice counting the rest. META
+    warnings on files without a metadata block used to crowd a KQL
+    warning out of the pull request diff.
+  - Annotation paths are repository paths when lint runs from a
+    subfolder; `--path` inside a kind folder (`detections/<kind>/team`)
+    no longer reads as a first import; a Sentinel `kind` that is not
+    text no longer stops the run; a custom rule can check a
+    playbook's `payload.definitionFile`.
 - **A missing or null query now fails lint (KQL003).** An empty,
   whitespace-only or comment-only query was already KQL003, but a query
   field that was absent or `null` skipped every KQL rule: lint passed

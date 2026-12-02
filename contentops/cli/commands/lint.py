@@ -13,6 +13,8 @@ import click
 
 from contentops.core.asset import Asset
 from contentops.lint.annotations import (
+    omitted_notice,
+    select_annotations,
     ANNOTATION_MODES,
     annotations_enabled,
     format_annotation,
@@ -82,19 +84,21 @@ def _changed_files(
 
 def _first_import(ref: str | None, changed: frozenset[Path] | None, detections_path: Path) -> bool:
     """True when the base ref holds no detection files yet, of any kind:
-    ``--path detections/<kind>`` asks about the whole detections folder,
-    so a new kind in an existing library is not a first import."""
+    ``--path detections/<kind>`` (or a folder inside a kind) asks about
+    the whole detections folder, so a new kind or team folder in an
+    existing library is not a first import."""
     if not ref or changed is None:
         return False
-    root = detections_path.resolve()
-    if root.name in {a.value for a in Asset}:
-        root = root.parent
     from contentops.utils.git_diff import GitDiffError, base_has_detections, repo_root
+    kinds = [a.value for a in Asset]
     try:
         # git names files from the repository root, whatever the cwd.
         top = repo_root()
-        rel = root.relative_to(top).as_posix()
-        return not base_has_detections(ref, rel, [a.value for a in Asset], repo=top)
+        parts = detections_path.resolve().relative_to(top).parts
+        # The library is the folder above the outermost kind folder.
+        cut = next((i for i, part in enumerate(parts) if part in kinds), len(parts))
+        rel = "/".join(parts[:cut])
+        return not base_has_detections(ref, rel, kinds, repo=top)
     except (GitDiffError, ValueError):
         return False
 
@@ -334,7 +338,14 @@ def lint_cmd(
             )
 
     annotate = annotations_enabled(annotations_mode, os.environ)
-    repo_root = Path.cwd()
+    # Paths in annotations and the summary are repository paths (what
+    # GitHub matches), also when lint runs from a subfolder.
+    from contentops.utils.git_diff import GitDiffError
+    from contentops.utils.git_diff import repo_root as git_repo_root
+    try:
+        repo_root = git_repo_root()
+    except GitDiffError:
+        repo_root = Path.cwd()
     gate_rank = SEVERITY_RANK["warning" if fail_on_warn else severity]
     enforced_everywhere = {r.id for r in config.rules if r.scope == "all"}
 
@@ -359,6 +370,7 @@ def lint_cmd(
         return SEVERITY_RANK.get(finding.severity, -1) >= gate_rank
 
     shown: list[ShownFinding] = []
+    to_annotate: list = []
     hidden_findings = hidden_errors = hidden_files = 0
     changed_linted = 0
     for lf in linted:
@@ -385,7 +397,14 @@ def lint_cmd(
             if annotate and (
                 (file_changed and not report_only) or fails or f.rule_id == CONFIG_RULE_ID
             ):
-                click.echo(format_annotation(lf.path, f, repo_root=repo_root))
+                to_annotate.append((lf.path, f))
+
+    if to_annotate:
+        kept, omitted = select_annotations(to_annotate)
+        if omitted:
+            click.echo(omitted_notice(omitted))
+        for path, finding in kept:
+            click.echo(format_annotation(path, finding, repo_root=repo_root))
 
     total_findings = len(shown)
     gating_findings = sum(1 for item in shown if item.fails)
