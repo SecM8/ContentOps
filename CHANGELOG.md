@@ -408,6 +408,13 @@ from the commit history.
 
 ### Fixed
 
+- **The gitleaks pre-commit hook scans the staged changes again.**
+  Since the hook's bump to v8.30.1, its own entry runs
+  `gitleaks git --pre-commit --redact --staged --verbose`; the extra
+  `protect --staged` in our `args` was read as the repository path, so
+  the hook scanned 0 bytes and passed every commit, a staged secret
+  included. `args` now holds only `--config=.gitleaks.toml`, and a test
+  keeps it to options. The CI secret scan was not affected.
 - **Lint scope, custom rules and annotations: review follow-ups.**
   - A playbook counts as changed when the sidecar its `definitionFile`
     names changes, whatever the sidecar is called. A broken sidecar

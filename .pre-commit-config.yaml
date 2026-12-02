@@ -19,7 +19,11 @@ repos:
         name: gitleaks (scan for committed secrets)
         # Use the project config so the tenant-GUID rules + historical
         # allowlist apply locally just like they do in CI.
-        args: ["protect", "--staged", "--config=.gitleaks.toml"]
+        # Options only: the hook's entry already runs
+        # `gitleaks git --pre-commit --redact --staged --verbose`, and
+        # pre-commit appends these args. A subcommand here would be read
+        # as the repository path, and gitleaks would scan nothing.
+        args: ["--config=.gitleaks.toml"]
 
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v6.0.0
