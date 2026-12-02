@@ -183,6 +183,11 @@ def _check_lint_custom_rules() -> CheckResult:
             "`contentops doctor --fix` copies config/lint_custom.yml.example",
         )
     config, findings = load_custom_rules(path)
+    if not findings and config.rules and Path("detections").is_dir():
+        # The path typo check lint runs (CUSTOM000), against this repo's files.
+        from contentops.core.discovery import iter_loaded_assets
+        from contentops.lint.custom_rules import check_rule_paths
+        findings = check_rule_paths(config.rules, iter_loaded_assets(Path("detections")))
     if findings:
         more = f" (+{len(findings) - 1} more)" if len(findings) > 1 else ""
         return CheckResult(

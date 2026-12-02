@@ -24,12 +24,13 @@ from contentops.lint.custom_rules import (
     CustomLintRun,
     CustomRulesConfig,
     apply_builtin_overrides,
+    is_not_enforced,
     load_custom_rules,
 )
 from contentops.lint.kql import SEVERITY_RANK
 from contentops.lint.runner import lint_assets
 from contentops.lint.scope import CHANGED, CROSS_FILE_RULES, branch_matches, decide_scope
-from contentops.lint.summary import HiddenCounts, ShownFinding, render_summary
+from contentops.lint.summary import HiddenCounts, ShownFinding, one_line, render_summary, safe_text
 
 # A first import reports everything; only these still fail the run.
 _FIRST_IMPORT_GATING = frozenset({"ENVELOPE001", CONFIG_RULE_ID})
@@ -80,17 +81,21 @@ def _changed_files(
 
 
 def _first_import(ref: str | None, changed: frozenset[Path] | None, detections_path: Path) -> bool:
-    """True when the base ref holds no detection files yet."""
+    """True when the base ref holds no detection files yet, of any kind:
+    ``--path detections/<kind>`` asks about the whole detections folder,
+    so a new kind in an existing library is not a first import."""
     if not ref or changed is None:
         return False
+    root = detections_path.resolve()
+    if root.name in {a.value for a in Asset}:
+        root = root.parent
+    from contentops.utils.git_diff import GitDiffError, base_has_detections, repo_root
     try:
-        rel = detections_path.resolve().relative_to(Path.cwd().resolve()).as_posix()
-    except ValueError:
-        return False
-    from contentops.utils.git_diff import GitDiffError, base_has_detections
-    try:
-        return not base_has_detections(ref, rel, [a.value for a in Asset])
-    except GitDiffError:
+        # git names files from the repository root, whatever the cwd.
+        top = repo_root()
+        rel = root.relative_to(top).as_posix()
+        return not base_has_detections(ref, rel, [a.value for a in Asset], repo=top)
+    except (GitDiffError, ValueError):
         return False
 
 
@@ -116,7 +121,7 @@ def _echo_custom_report(run: CustomLintRun, linted) -> None:
         files = sum(
             1 for lf in linted if any(f.rule_id == rule.id for f in lf.findings)
         )
-        click.echo(f"  {rule.id}: {files} file(s)")
+        click.echo(f"  {one_line(rule.id)}: {files} file(s)")
 
 
 @click.command("lint")
@@ -277,6 +282,9 @@ def lint_cmd(
         changed, detections_path, pr_branch, config.bot_branches,
         first_import=_first_import(ref, changed, detections_path),
         untracked=_untracked(changed),
+        no_diff_reason=(
+            f"could not compare with {ref}" if ref else "no --changed-since or --changed given"
+        ),
     )
     custom = CustomLintRun(
         config=config, config_path=rules_path,
@@ -297,6 +305,7 @@ def lint_cmd(
             ADVISORY_MESSAGE, is_available, run_strict,
         )
         from contentops.lint.runner import _query_for as _strict_query_for  # type: ignore
+        from contentops.lint.runner import query_lines_to_file_lines
         if not is_available():
             click.echo(f"[strict] {ADVISORY_MESSAGE}")
         for lf in linted:
@@ -308,7 +317,13 @@ def lint_cmd(
                 query = None
             if not query:
                 continue
-            lf.findings.extend(run_strict(lf.path, query))
+            # run_strict repeats the Python policy rules lint_assets
+            # already ran (KQL101): keep one of each.
+            seen = set(lf.findings)
+            lf.findings.extend(
+                f for f in query_lines_to_file_lines(run_strict(lf.path, query), la)
+                if f not in seen
+            )
 
     # This deployment's severity for built-in warning / info rules
     # (`builtin:` in config/lint_custom.yml), before display and gating.
@@ -326,6 +341,8 @@ def lint_cmd(
     def in_view(file_changed: bool, finding) -> bool:
         if scope.kind != CHANGED or file_changed:
             return True
+        if custom.report and finding.rule_id.startswith(RULE_ID_PREFIX):
+            return True  # the report shows every file's gaps
         return (
             finding.rule_id in CROSS_FILE_RULES
             or finding.rule_id == CONFIG_RULE_ID
@@ -335,6 +352,8 @@ def lint_cmd(
     def gates(finding) -> bool:
         if custom.report and finding.rule_id.startswith(RULE_ID_PREFIX):
             return False  # report mode: information only
+        if is_not_enforced(finding):
+            return False  # "(not enforced here)": informs, never fails
         if scope.first_import and finding.rule_id not in _FIRST_IMPORT_GATING:
             return False
         return SEVERITY_RANK.get(finding.severity, -1) >= gate_rank
@@ -343,7 +362,7 @@ def lint_cmd(
     hidden_findings = hidden_errors = hidden_files = 0
     changed_linted = 0
     for lf in linted:
-        file_changed = scope.file_changed(lf.path)
+        file_changed = scope.file_changed(lf.path, lf.sidecars)
         if file_changed:
             changed_linted += 1
         view = [f for f in lf.findings if in_view(file_changed, f)]
@@ -354,11 +373,11 @@ def lint_cmd(
             hidden_files += 1
         if not view:
             continue
-        click.echo(str(lf.path))
+        click.echo(safe_text(str(lf.path)))
         for f in view:
             line_str = f"line {f.line}" if f.line is not None else "      "
             click.echo(
-                f"  {f.rule_id} {f.severity:<7} {line_str:>8}: {f.message}"
+                f"  {one_line(f.rule_id)} {f.severity:<7} {line_str:>8}: {one_line(f.message)}"
             )
             fails = gates(f)
             shown.append(ShownFinding(lf.path, f, fails))
@@ -379,7 +398,7 @@ def lint_cmd(
     if hidden_findings:
         click.echo(hidden_counts.line())
     scope_line = scope.describe(len(linted), changed_linted)
-    click.echo(f"Scope: {scope_line}.")
+    click.echo(safe_text(f"Scope: {scope_line}."))
     _echo_custom_report(custom, linted)
 
     if summary_file is not None:

@@ -27,10 +27,11 @@ inputs:
     default: 'false'
   changed-since:
     description: >
-      Git ref for `contentops lint --changed-since`. Custom rules in
-      config/lint_custom.yml with `scope: changed` then check only the
-      detections changed since this ref; empty skips them. Built-in
-      rules always check every file.
+      Git ref for `contentops lint --changed-since`. A pull request that
+      changes only detections is then linted on the detections it
+      changes (plus PAYLOAD007/009, CUSTOM000 and `scope: all` custom
+      rules); any other change gets the full lint. Empty lints every
+      file. See docs/reference/custom-lint-rules.md.
     required: false
     default: ''
   pre-pr-refresh:

@@ -5,9 +5,10 @@
 
 from __future__ import annotations
 
+import dataclasses
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterable
 
 import yaml
 from pydantic import ValidationError
@@ -106,6 +107,10 @@ class LintedFile:
     # dispatches on ``asset``; only ``findings`` is read.
     asset: Asset | None
     findings: list[LintFinding] = field(default_factory=list)
+    # Other files this one is loaded with (a playbook's
+    # ``definitionFile`` sidecar), so a change to them counts as a change
+    # to this file. Also set when the file does not load.
+    sidecars: tuple[Path, ...] = ()
 
 
 def _extract_query(payload: dict[str, Any], dotted: str) -> str | None:
@@ -117,15 +122,94 @@ def _extract_query(payload: dict[str, Any], dotted: str) -> str | None:
     return cur if isinstance(cur, str) else None
 
 
-def _query_for(loaded: LoadedAsset) -> str | None:
-    fields = _KQL_FIELD_BY_ASSET.get(loaded.envelope.asset)
-    if not fields:
-        return None
-    for f in fields:
-        q = _extract_query(loaded.payload, f)
-        if q is not None:
-            return q
+def _query_field(loaded: LoadedAsset) -> str | None:
+    """The payload field (dotted) that holds this envelope's KQL."""
+    for f in _KQL_FIELD_BY_ASSET.get(loaded.envelope.asset) or ():
+        if _extract_query(loaded.payload, f) is not None:
+            return f
     return None
+
+
+def _query_for(loaded: LoadedAsset) -> str | None:
+    f = _query_field(loaded)
+    return _extract_query(loaded.payload, f) if f is not None else None
+
+
+def _query_start(path: Path, dotted: str) -> tuple[int, bool] | None:
+    """Where ``payload.<dotted>`` starts in the YAML file: the line of
+    the query's first line, and whether query line N is file line
+    ``start + N - 1`` (a ``|`` literal block keeps lines one to one;
+    folded, plain and quoted text do not). ``None`` if not found.
+
+    Merges (``<<:``) are expanded the way loading expands them; the
+    inherited nodes keep their own place in the file."""
+    try:
+        loader = yaml.SafeLoader(path.read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001 -- unreadable now: no location
+        return None
+    try:
+        node = loader.get_single_node()
+        for key in ("payload", *dotted.split(".")):
+            if not isinstance(node, yaml.MappingNode):
+                return None
+            loader.flatten_mapping(node)
+            # The last match: YAML keeps the last of two equal keys.
+            node = next(
+                (v for k, v in reversed(node.value) if getattr(k, "value", None) == key), None,
+            )
+    except Exception:  # noqa: BLE001 -- the file loaded once; no location then
+        return None
+    finally:
+        loader.dispose()
+    if not isinstance(node, yaml.ScalarNode):
+        return None
+    if node.style in ("|", ">"):
+        # The node starts at the indicator; the text on the next line.
+        return node.start_mark.line + 2, node.style == "|"
+    return node.start_mark.line + 1, False
+
+
+def query_lines_to_file_lines(
+    findings: Iterable[LintFinding], loaded: LoadedAsset,
+) -> list[LintFinding]:
+    """KQL rules count lines within the query text. Report them as lines
+    of the envelope file, so the printed line, the run summary and the
+    pull-request annotation all point at the query in the YAML. A line
+    that cannot be placed is dropped (the finding stays, on the file)."""
+    findings = list(findings)
+    if not any(f.line is not None for f in findings):
+        return findings
+    dotted = _query_field(loaded)
+    start = _query_start(loaded.path, dotted) if dotted is not None else None
+    out: list[LintFinding] = []
+    for f in findings:
+        if f.line is None:
+            out.append(f)
+            continue
+        if start is None:
+            line = None
+        else:
+            first, exact = start
+            line = first + f.line - 1 if exact else first
+        out.append(dataclasses.replace(f, line=line))
+    return out
+
+
+def referenced_sidecars(path: Path) -> tuple[Path, ...]:
+    """The sidecar a playbook envelope names in ``definitionFile``,
+    read from the YAML alone, so it is known when the envelope does not
+    load (a broken or missing sidecar is the usual reason)."""
+    try:
+        raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001 -- unreadable: no sidecar known
+        return ()
+    payload = raw.get("payload") if isinstance(raw, dict) else None
+    name = payload.get("definitionFile") if isinstance(payload, dict) else None
+    if not isinstance(name, str) or not name.endswith(".workflow.json"):
+        return ()
+    if "/" in name or "\\" in name:
+        return ()
+    return (path.parent / name,)
 
 
 def _query_required(loaded: LoadedAsset) -> bool:
@@ -242,7 +326,10 @@ def lint_assets(
     def _load_error(path: Path, exc: Exception) -> None:
         if asset_filter is not None and _is_other_kind(path, asset_filter):
             return
-        results.append(LintedFile(path=path, asset=None, findings=[_load_error_finding(exc)]))
+        results.append(LintedFile(
+            path=path, asset=None, findings=[_load_error_finding(exc)],
+            sidecars=referenced_sidecars(path),
+        ))
 
     for loaded in iter_loaded_assets(detections_path, on_error=_load_error):
         # Every kind feeds the repo-wide pass below (a `playbook:`
@@ -293,8 +380,7 @@ def lint_assets(
 
         query = _query_for(loaded)
         if query is not None:
-            findings.extend(lint_kql(query, kind=kind))
-            findings.extend(lint_kql_placeholders(query))
+            query_findings = [*lint_kql(query, kind=kind), *lint_kql_placeholders(query)]
             # L-2: the Python policy rules (KQL101 ``| take`` /
             # ``| limit``) used to fire only under ``--strict``, so a
             # status:production rule with ``| take 100`` shipped through
@@ -303,7 +389,8 @@ def lint_assets(
             # every status (``--fail-on-warn`` makes them gating); strict
             # mode still adds the Kusto.Language wrapper on top.
             from contentops.lint.strict_rules import run_python_rules
-            findings.extend(run_python_rules(query))
+            query_findings.extend(run_python_rules(query))
+            findings.extend(query_lines_to_file_lines(query_findings, loaded))
         elif _query_required(loaded):
             # A null / absent query field used to skip every KQL rule:
             # lint passed and only ``plan`` failed, with a schema error.
@@ -315,6 +402,7 @@ def lint_assets(
         if findings or _query_for(loaded) is not None:
             results.append(LintedFile(
                 path=loaded.path, asset=loaded.envelope.asset, findings=findings,
+                sidecars=loaded.sidecars,
             ))
 
     # Repo-wide support-asset rules (need every envelope: an automation
@@ -331,10 +419,13 @@ def lint_assets(
             if existing is not None:
                 existing.findings.extend(extra)
             else:
-                asset = next(
-                    (la.envelope.asset for la in support_loaded if la.path == path), None,
+                source = next((la for la in support_loaded if la.path == path), None)
+                lf = LintedFile(
+                    path=path,
+                    asset=source.envelope.asset if source is not None else None,
+                    findings=list(extra),
+                    sidecars=source.sidecars if source is not None else (),
                 )
-                lf = LintedFile(path=path, asset=asset, findings=list(extra))
                 results.append(lf)
                 by_path[path] = lf
 
@@ -365,4 +456,4 @@ def lint_assets(
     return results
 
 
-__all__ = ["LintedFile", "lint_assets"]
+__all__ = ["LintedFile", "lint_assets", "query_lines_to_file_lines", "referenced_sidecars"]

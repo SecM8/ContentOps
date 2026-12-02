@@ -225,3 +225,139 @@ def test_bad_changed_since_does_not_break_annotations_without_custom_rules(tmp_p
     result = _lint("--annotations", "on", "--changed-since", "no-such-ref")
     assert result.exit_code == 1, result.output  # the KQL001 error, not a crash
     assert any("title=KQL001" in l for l in _annotations(result.output))
+
+
+# ---------------------------------------------------------------------------
+# Line numbers: KQL rules count lines within the query; lint reports them
+# as lines of the envelope file
+# ---------------------------------------------------------------------------
+
+def _write_as_the_tool_does(root: Path, doc: dict) -> Path:
+    """Envelopes written by collect / drift / new: multi-line text as
+    ``|`` literal blocks (``contentops.utils.yaml_io``)."""
+    from contentops.utils.yaml_io import dump_envelope_yaml
+    path = _write(root, doc)
+    path.write_text(dump_envelope_yaml(doc), encoding="utf-8")
+    return path
+
+
+def _line_of(path: Path, needle: str) -> int:
+    for number, text in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        if needle in text:
+            return number
+    raise AssertionError(f"{needle!r} not in {path}")
+
+
+def _kql_annotation_line(output: str, rule_id: str = "KQL001") -> int:
+    ann = [l for l in _annotations(output) if f"title={rule_id}::" in l]
+    assert len(ann) == 1, ann
+    return int(ann[0].split("line=")[1].split(",")[0])
+
+
+def test_kql_annotation_points_at_the_query_line_in_the_file(tmp_path: Path) -> None:
+    path = _write_as_the_tool_does(tmp_path, _sentinel("broken", query=_BROKEN_QUERY))
+    assert "query: |" in path.read_text(encoding="utf-8")
+    result = _lint("--annotations", "on")
+    assert result.exit_code == 1, result.output
+    expected = _line_of(path, "| where (EventID == 4625")
+    assert expected > 2  # the query does not start at the top of the file
+    assert _kql_annotation_line(result.output) == expected
+    # The printed line agrees with the annotation.
+    assert f"line {expected}:" in result.output
+
+
+def test_a_one_line_query_is_annotated_on_its_own_line(tmp_path: Path) -> None:
+    path = _write(tmp_path, _sentinel("broken", query="SecurityEvent | where (EventID == 4625"))
+    result = _lint("--annotations", "on")
+    assert _kql_annotation_line(result.output) == _line_of(path, "query:")
+
+
+def test_a_folded_query_is_annotated_where_the_query_starts(tmp_path: Path) -> None:
+    path = _write(tmp_path, _sentinel("broken"))
+    text = path.read_text(encoding="utf-8")
+    start = text.index("  query:")
+    end = text.index("\n  queryFrequency")
+    path.write_text(
+        text[:start] + "  query: >\n    SecurityEvent\n    | where (EventID == 4625\n" + text[end + 1:],
+        encoding="utf-8",
+    )
+    result = _lint("--annotations", "on")
+    assert _kql_annotation_line(result.output) == _line_of(path, "SecurityEvent")
+
+
+def test_a_defender_query_maps_to_its_own_field(tmp_path: Path) -> None:
+    doc = {
+        "id": "dfn", "version": "1.0.0", "asset": "defender_custom_detection",
+        "status": "production",
+        "payload": {
+            "displayName": "dfn", "isEnabled": True,
+            "queryCondition": {"queryText": "DeviceEvents\n| where (ActionType == 'x'\n"},
+            "schedule": {"period": "1H"},
+            "detectionAction": {"alertTemplate": {
+                "title": "t", "severity": "low", "category": "Execution",
+            }},
+        },
+    }
+    path = _write_as_the_tool_does(tmp_path, doc)
+    result = _lint("--annotations", "on")
+    assert _kql_annotation_line(result.output) == _line_of(path, "| where (ActionType")
+
+
+def test_a_quoted_multi_line_query_is_annotated_where_the_query_starts(tmp_path: Path) -> None:
+    # yaml.safe_dump writes this query as a quoted scalar spread over
+    # several lines; its lines do not map one to one.
+    path = _write(tmp_path, _sentinel("broken", query=_BROKEN_QUERY))
+    assert "query: 'SecurityEvent" in path.read_text(encoding="utf-8")
+    result = _lint("--annotations", "on")
+    assert _kql_annotation_line(result.output) == _line_of(path, "query:")
+
+
+def test_yaml_error_lines_are_file_lines_already(tmp_path: Path) -> None:
+    folder = tmp_path / "detections" / "sentinel_analytic"
+    folder.mkdir(parents=True)
+    (folder / "bad.yml").write_text("id: bad\nasset: sentinel_analytic\npayload: [\n", encoding="utf-8")
+    result = _lint("--annotations", "on")
+    ann = [l for l in _annotations(result.output) if "ENVELOPE001" in l]
+    assert ann and "line=4" in ann[0], ann
+
+
+def test_strict_findings_are_mapped_and_not_duplicated(tmp_path: Path) -> None:
+    # KQL101 (`| take`) comes from the Python strict rules, which plain
+    # lint already runs; --strict must not report it a second time.
+    path = _write_as_the_tool_does(tmp_path, _sentinel("takes", query="SecurityEvent\n| take 10\n"))
+    result = _lint("--annotations", "on", "--strict", "--fail-on-warn")
+    ann = [l for l in _annotations(result.output) if "title=KQL101::" in l]
+    assert len(ann) == 1, result.output
+    assert f"line={_line_of(path, '| take 10')}," in ann[0]
+    printed = [l for l in result.output.splitlines() if l.strip().startswith("KQL101")]
+    assert len(printed) == 1, result.output
+
+
+def test_a_repeated_query_key_is_placed_where_yaml_reads_it(tmp_path: Path) -> None:
+    # YAML keeps the last of two equal keys; the line must follow it.
+    path = _write_as_the_tool_does(tmp_path, _sentinel("twice"))
+    text = path.read_text(encoding="utf-8")
+    path.write_text(
+        text.replace("  queryFrequency:", "  query: |\n    SecurityEvent\n    | where (EventID == 4625\n  queryFrequency:", 1),
+        encoding="utf-8",
+    )
+    result = _lint("--annotations", "on")
+    lines = path.read_text(encoding="utf-8").splitlines()
+    expected = max(i for i, l in enumerate(lines, 1) if "| where (EventID == 4625" in l)
+    assert _kql_annotation_line(result.output) == expected
+
+
+def test_a_query_inherited_through_a_merge_keeps_its_line(tmp_path: Path) -> None:
+    path = _write_as_the_tool_does(tmp_path, _sentinel("merged"))
+    text = path.read_text(encoding="utf-8")
+    start = text.index("  query: |")
+    end = text.index("  queryFrequency:")
+    path.write_text(
+        text[:start]
+        + "  <<:\n    query: |\n      SecurityEvent\n      | where (EventID == 4625\n"
+        + text[end:],
+        encoding="utf-8",
+    )
+    result = _lint("--annotations", "on")
+    assert "KQL001" in result.output, result.output
+    assert _kql_annotation_line(result.output) == _line_of(path, "| where (EventID == 4625")

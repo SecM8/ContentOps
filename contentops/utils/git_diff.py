@@ -23,7 +23,7 @@ import os
 import shutil
 import subprocess
 from collections.abc import Iterable, Mapping
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 
 class GitDiffError(RuntimeError):
@@ -36,10 +36,6 @@ def changed_paths(ref: str, *, repo: Path | None = None) -> set[Path]:
     Includes staged, unstaged, and untracked files. Returned paths are
     absolute and resolved.
     """
-    git = shutil.which("git")
-    if git is None:
-        raise GitDiffError("git is not on PATH")
-
     cwd = (repo or Path.cwd()).resolve()
 
     # `git diff --name-only <ref>` covers committed + staged + unstaged
@@ -48,53 +44,84 @@ def changed_paths(ref: str, *, repo: Path | None = None) -> set[Path]:
     # The trailing ``--`` makes git read ``ref`` as a revision only. Without
     # it, a value that is not a revision but names a file or folder is
     # taken as a path, and the diff quietly reports "nothing changed".
+    # ``--no-renames``: a moved file is a change at both ends (a move out
+    # of ``overrides/`` into ``detections/`` touches both).
     try:
-        diff_out = subprocess.run(
-            [git, "-C", str(cwd), "diff", "--name-only", ref, "--"],
-            capture_output=True, text=True, check=True, timeout=10,
-        ).stdout
-        untracked_out = subprocess.run(
-            [git, "-C", str(cwd), "ls-files", "--others", "--exclude-standard"],
-            capture_output=True, text=True, check=True, timeout=10,
-        ).stdout
-    except subprocess.CalledProcessError as exc:
-        msg = (exc.stderr or exc.stdout or "").strip() or str(exc)
-        raise GitDiffError(f"git diff failed: {msg}") from exc
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        raise GitDiffError(f"git invocation failed: {exc}") from exc
-
-    paths: set[Path] = set()
-    for line in (diff_out + untracked_out).splitlines():
-        line = line.strip()
-        if not line:
-            continue
-        paths.add((cwd / line).resolve())
-    return paths
+        top = _toplevel(cwd)
+        names = _git_names(top, "diff", "--name-only", "--no-renames", "-z", ref, "--")
+    except GitDiffError as exc:
+        raise GitDiffError(f"git diff failed: {exc}") from exc
+    return set(_repo_paths(top, names)) | set(untracked_paths(repo=top))
 
 
-def _git(cwd: Path, *args: str) -> str:
-    """Run git in ``cwd`` and return stdout (decoded as UTF-8)."""
+def repo_root(*, repo: Path | None = None) -> Path:
+    """The root of the git repository that holds ``repo`` (default: cwd)."""
+    return _toplevel((repo or Path.cwd()).resolve())
+
+
+def _toplevel(cwd: Path) -> Path:
+    """The repository root. ``git diff`` names files from there, so a
+    path joined to a subfolder would point at the wrong place."""
+    return Path(_file_name(_git_bytes(cwd, "rev-parse", "--show-toplevel").rstrip(b"\r\n"))).resolve()
+
+
+def _repo_paths(top: Path, names: Iterable[str]) -> list[Path]:
+    """Repository-relative file names as absolute paths."""
+    return [(top / name).resolve() for name in names]
+
+
+def _file_name(raw: bytes) -> str:
+    """A file name from git, as Python names that file on this system.
+
+    git prints names as stored bytes. ``os.fsdecode`` turns bytes into
+    the same text Python's own listing (``rglob``) uses: on Linux a name
+    that is not UTF-8 keeps its bytes as surrogate escapes, so it still
+    matches; decoded with replacement characters it would not, and a
+    changed file would read as unchanged. Windows stores names as UTF-8
+    in git; the fallback keeps any other bytes visible all the same."""
+    try:
+        return os.fsdecode(raw)
+    except UnicodeDecodeError:
+        return raw.decode("utf-8", "surrogateescape")
+
+
+def _git_names(cwd: Path, *args: str) -> list[str]:
+    """File names from a NUL-separated (``-z``) git listing."""
+    return [_file_name(raw) for raw in _git_bytes(cwd, *args).split(b"\0") if raw]
+
+
+def _git_bytes(cwd: Path, *args: str) -> bytes:
+    """Run git in ``cwd`` and return stdout as bytes.
+
+    ``core.quotepath=off`` keeps non-ASCII file names as they are (git
+    otherwise prints them quoted, with octal escapes)."""
     git = shutil.which("git")
     if git is None:
         raise GitDiffError("git is not on PATH")
     try:
         return subprocess.run(
-            [git, "-C", str(cwd), *args],
+            [git, "-C", str(cwd), "-c", "core.quotepath=off", *args],
             capture_output=True, check=True, timeout=10,
-            encoding="utf-8", errors="replace",
         ).stdout
     except subprocess.CalledProcessError as exc:
-        msg = (exc.stderr or exc.stdout or "").strip() or str(exc)
+        out = exc.stderr or exc.stdout or b""
+        msg = out.decode("utf-8", "replace").strip() or str(exc)
         raise GitDiffError(msg) from exc
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise GitDiffError(f"git invocation failed: {exc}") from exc
 
 
+def _git(cwd: Path, *args: str) -> str:
+    """Run git in ``cwd`` and return stdout as text (UTF-8, whatever the
+    machine's code page). For file names use ``_git_names``."""
+    return _git_bytes(cwd, *args).decode("utf-8", "replace")
+
+
 def untracked_paths(*, repo: Path | None = None) -> frozenset[Path]:
     """Untracked, not-ignored files (absolute, resolved)."""
-    cwd = (repo or Path.cwd()).resolve()
-    out = _git(cwd, "ls-files", "--others", "--exclude-standard")
-    return frozenset((cwd / line.strip()).resolve() for line in out.splitlines() if line.strip())
+    top = _toplevel((repo or Path.cwd()).resolve())
+    names = _git_names(top, "ls-files", "--others", "--exclude-standard", "-z")
+    return frozenset(_repo_paths(top, names))
 
 
 def default_base_ref(
@@ -133,21 +160,29 @@ def base_has_detections(
     """True when ``ref`` already holds at least one detection file.
 
     ``detections_rel`` is the detections path relative to the repository
-    root (``detections`` or one kind folder inside it). Only
-    ``<kind>/<file>.yml|.yaml`` counts, so READMEs, ``samples/`` and
-    ``templates/`` do not."""
+    root (``detections`` or one kind folder inside it). What discovery
+    reads counts: a ``.yml`` file anywhere under a kind folder,
+    subfolders included. READMEs, ``.yaml`` files, ``samples/``,
+    ``templates/`` and the control files discovery skips do not."""
+    from contentops.core.discovery import is_skipped_path
+
     if ref.startswith("-"):
         raise GitDiffError(f"not a revision: {ref!r}")
     kinds = set(kinds)
-    rel = detections_rel.strip("/").replace("\\", "/")
-    out = _git((repo or Path.cwd()).resolve(), "ls-tree", "-r", "--name-only", ref, "--", rel)
-    prefix = rel + "/"
+    rel = detections_rel.replace("\\", "/").strip("/")
+    if rel in ("", "."):
+        rel = ""
+    names = _git_names(
+        (repo or Path.cwd()).resolve(), "ls-tree", "-r", "--name-only", "-z", ref, "--", rel or ".",
+    )
+    prefix = rel + "/" if rel else ""
     rel_is_kind = rel.rsplit("/", 1)[-1] in kinds
-    for line in out.splitlines():
-        if not line.startswith(prefix) or not line.endswith((".yml", ".yaml")):
+    for line in names:
+        if not line.startswith(prefix) or not line.endswith(".yml"):
             continue
         parts = line[len(prefix):].split("/")
-        if (len(parts) == 2 and parts[0] in kinds) or (len(parts) == 1 and rel_is_kind):
+        in_kind = rel_is_kind or (len(parts) >= 2 and parts[0] in kinds)
+        if in_kind and not is_skipped_path(PurePosixPath(*parts)):
             return True
     return False
 
@@ -158,5 +193,6 @@ __all__ = [
     "changed_paths",
     "default_base_ref",
     "merge_base",
+    "repo_root",
     "untracked_paths",
 ]

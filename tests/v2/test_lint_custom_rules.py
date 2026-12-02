@@ -601,3 +601,127 @@ def test_cli_explicit_missing_rules_file_is_an_error(tmp_path: Path) -> None:
     _write(tmp_path, _sentinel("rule-x", description="d"))
     result = _lint("--custom-rules", "config/nope.yml")
     assert result.exit_code == 2, result.output
+
+
+@pytest.mark.parametrize("kinds", [[["sentinel_analytic"]], [{}], [None], [1]])
+def test_a_kind_that_is_not_text_is_custom000_not_a_crash(tmp_path: Path, kinds) -> None:
+    doc = {"schema_version": 1, "rules": [
+        {"id": "CUSTOM-BAD", "kinds": kinds, "any_of": ["payload.description"]},
+        {"id": "CUSTOM-GOOD", "kinds": ["sentinel_analytic"], "any_of": ["payload.description"]},
+    ]}
+    config, findings = load_custom_rules(_config(tmp_path, yaml.safe_dump(doc)))
+    assert [r.id for r in config.rules] == ["CUSTOM-GOOD"]
+    assert any(f.rule_id == "CUSTOM000" and "CUSTOM-BAD" in f.message and "kind" in f.message
+               for f in findings), findings
+
+
+def test_a_repeated_top_level_key_is_custom000(tmp_path: Path) -> None:
+    # YAML keeps the last of two equal keys, which would drop CUSTOM-A
+    # silently: a pasted second `rules:` block.
+    body = """\
+schema_version: 1
+rules:
+  - id: CUSTOM-A
+    kinds: [sentinel_analytic]
+    any_of: [payload.description]
+builtin: {}
+rules:
+  - id: CUSTOM-B
+    kinds: [sentinel_analytic]
+    any_of: [payload.description]
+"""
+    _, findings = load_custom_rules(_config(tmp_path, body))
+    problems = [f for f in findings if f.rule_id == "CUSTOM000"]
+    assert problems and "rules" in problems[0].message and "more than once" in problems[0].message, findings
+    assert problems[0].line == 7
+
+
+def test_a_repeated_key_inside_a_rule_is_custom000(tmp_path: Path) -> None:
+    body = """\
+rules:
+  - id: CUSTOM-A
+    kinds: [sentinel_analytic]
+    any_of: [payload.description]
+    severity: error
+    severity: info
+"""
+    _, findings = load_custom_rules(_config(tmp_path, body))
+    assert any(f.rule_id == "CUSTOM000" and "severity" in f.message for f in findings), findings
+
+
+@pytest.mark.parametrize("version", ["true", "1.0", "'1'"])
+def test_schema_version_must_be_the_number_1(tmp_path: Path, version: str) -> None:
+    _, findings = load_custom_rules(_config(tmp_path, f"schema_version: {version}\nrules: []\n"))
+    assert any("schema_version" in f.message for f in findings), findings
+
+
+def test_a_repeated_key_inside_a_merge_source_is_custom000(tmp_path: Path) -> None:
+    body = """\
+rules:
+  - id: CUSTOM-A
+    kinds: [sentinel_analytic]
+    any_of: [payload.description]
+    <<: {severity: error, severity: info}
+"""
+    _, findings = load_custom_rules(_config(tmp_path, body))
+    assert any(f.rule_id == "CUSTOM000" and "severity" in f.message for f in findings), findings
+
+
+def test_a_merge_may_still_be_overridden(tmp_path: Path) -> None:
+    body = """\
+defaults: &defaults {severity: error, scope: changed}
+rules:
+  - id: CUSTOM-A
+    kinds: [sentinel_analytic]
+    any_of: [payload.description]
+    <<: *defaults
+    severity: info
+"""
+    config, findings = load_custom_rules(_config(tmp_path, body))
+    assert not [f for f in findings if "more than once" in f.message], findings
+    assert [r.severity for r in config.rules] == ["info"]
+
+
+def test_a_reused_rule_anchor_with_an_overridden_merge_is_valid(tmp_path: Path) -> None:
+    # Loading CUSTOM-A flattens its merge in place; reusing the anchor
+    # must not read the inherited and the overriding key as a repeat.
+    body = """\
+rules:
+  - &base
+    id: CUSTOM-A
+    kinds: [sentinel_analytic]
+    any_of: [payload.description]
+    <<: {severity: error}
+    severity: info
+  - <<: *base
+    id: CUSTOM-B
+"""
+    config, findings = load_custom_rules(_config(tmp_path, body))
+    assert not [f for f in findings if "more than once" in f.message], findings
+    assert [(r.id, r.severity) for r in config.rules] == [("CUSTOM-A", "info"), ("CUSTOM-B", "info")]
+
+
+def test_two_merge_keys_in_one_mapping_is_custom000(tmp_path: Path) -> None:
+    body = """\
+rules:
+  - id: CUSTOM-A
+    kinds: [sentinel_analytic]
+    any_of: [payload.description]
+    <<: {severity: error}
+    <<: {severity: info}
+"""
+    _, findings = load_custom_rules(_config(tmp_path, body))
+    assert any(f.rule_id == "CUSTOM000" and "<<" in f.message for f in findings), findings
+
+
+def test_one_merge_key_with_a_list_of_sources_is_valid(tmp_path: Path) -> None:
+    body = """\
+rules:
+  - id: CUSTOM-A
+    kinds: [sentinel_analytic]
+    any_of: [payload.description]
+    <<: [{severity: info}, {scope: all}]
+"""
+    config, findings = load_custom_rules(_config(tmp_path, body))
+    assert findings == [], findings
+    assert [(r.severity, r.scope) for r in config.rules] == [("info", "all")]

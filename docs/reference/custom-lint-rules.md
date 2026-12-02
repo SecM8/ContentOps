@@ -57,21 +57,21 @@ This applies to every lint rule, built-in and custom. `validate.yml` passes `--c
 
 | The pull request | Lint shows and enforces |
 |---|---|
-| A person's PR that changes **only detections** | The detections it adds, changes or renames. Also, always: PAYLOAD007 and PAYLOAD009 (a change can break a file it does not touch), `CUSTOM000`, and custom rules with `scope: all`. Everything else is counted in one line: "Not shown: N findings (E errors) in M unchanged files". |
-| A PR the pipeline opens (`bot_branches`: drift, collect, emergency-disable, lock) | **Everything**, as before. Built-in errors fail the run; custom findings are shown as `info` "not enforced here". |
+| A person's PR that changes **only detections** | The detections it adds, changes or renames. A playbook counts as changed when the sidecar its `definitionFile` names changes. Also, always: PAYLOAD007 and PAYLOAD009 (a change can break a file it does not touch), `CUSTOM000`, and custom rules with `scope: all`. Everything else is counted in one line: "Not shown: N findings (E errors) in M unchanged files". |
+| A PR the pipeline opens (`bot_branches`: drift, collect, emergency-disable, lock) | **Everything**, as before. Built-in errors fail the run; custom findings are shown as `info` "not enforced here", also when git cannot compare with the base. |
 | A PR that also changes something outside `detections/` (tool code, `config/`, `overrides/`, schemas) | **Everything**, as before, so you see what a rule or tool change does to the whole library. |
 | No base ref: the nightly `lint-regression` on main, a plain `contentops lint` | **Everything**, as before. |
 
 A pull request can only get greener than before this scope rule, never redder. The nightly `lint-regression` still lints everything and still fails, and notifies, on an error. That is where an error that lands on main through an import or a tool upgrade gets caught.
 
-**First import.** When the base branch holds no detection files yet (a new deployment importing its tenant for the first time), lint shows everything but fails only on a file that does not load (`ENVELOPE001`) or a broken rules file (`CUSTOM000`). Later imports fail on errors as usual. Start with the run summary (below).
+**First import.** When the base branch holds no detection files yet (no `.yml` under any kind folder, subfolders included; a new deployment importing its tenant for the first time), lint shows everything but fails only on a file that does not load (`ENVELOPE001`) or a broken rules file (`CUSTOM000`). Later imports fail on errors as usual. Start with the run summary (below).
 
 ### Custom rules and scope
 
 - **`scope: changed`** (the default) is enforced on the detections a person changed.
 - **`scope: all`** is enforced on every file, in every run except pipeline PRs.
 
-Where a rule is not enforced, a failing detection still shows up in a full lint, as `info` with "(not enforced here)". So a full import shows every gap without failing on it, and so does a change to `config/lint_custom.yml`, which lets you see what a new field would flag.
+Where a rule is not enforced, a failing detection still shows up in a full lint, as `info` with "(not enforced here)". Such a finding never fails the run, also with `--severity info`. So a full import shows every gap without failing on it, and so does a change to `config/lint_custom.yml`, which lets you see what a new field would flag.
 
 ### Run it locally
 
@@ -125,7 +125,7 @@ builtin:
 
 Problems with the file itself are reported as **`CUSTOM000`** (error), on every run and on every branch, so a broken file never switches checks off silently. That covers:
 
-- invalid YAML (with the line);
+- invalid YAML (with the line), including a key given twice, such as a second `rules:` block (plain YAML would keep only the last one);
 - an unknown key;
 - an id without `CUSTOM-`, or a duplicate id;
 - an unknown kind;
@@ -141,7 +141,7 @@ Valid rules in the same file still run.
 contentops lint --custom-report
 ```
 
-This runs every custom rule on every file, ignoring `scope` and the branch, prints the findings and a count per rule, and leaves the custom findings out of the exit code. Use it before switching a rule to `scope: all`, before a bulk pull request, or to track the gap over time. A full lint shows the same gaps as `info`; the report keeps each rule's own severity and adds a count per rule.
+This runs every custom rule on every file, ignoring `scope` and the branch (with `--changed` or `--changed-since` too: the report still lists every file), prints the findings and a count per rule, and leaves the custom findings out of the exit code. Use it before switching a rule to `scope: all`, before a bulk pull request, or to track the gap over time. A full lint shows the same gaps as `info`; the report keeps each rule's own severity and adds a count per rule.
 
 ## Findings on the pull request diff
 
@@ -157,6 +157,11 @@ for selected findings, so they show on the file in the pull request's
 `--annotations auto|on|off` controls it (`auto`, the default, means on
 when `GITHUB_ACTIONS=true`). Annotations never change the exit code.
 Findings from `--custom-report` are not annotated.
+
+Line numbers, in the annotation, the printed output and the run summary,
+are lines of the YAML file. A KQL finding points at its line inside the
+query: exactly for a `|` block (how ContentOps writes queries), and at
+the first line of the query for folded, plain or quoted text.
 
 ## Options
 

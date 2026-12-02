@@ -441,3 +441,197 @@ def test_changed_without_a_base_names_git_fetch(tmp_path: Path) -> None:
     result = _lint("--changed")
     assert result.exit_code != 0
     assert "git fetch" in result.output
+
+
+# ---------------------------------------------------------------------------
+# Review follow-ups: sidecars, bot branches without a diff, nested
+# folders, the custom report
+# ---------------------------------------------------------------------------
+
+def _playbook(root: Path, sidecar: str) -> Path:
+    pb_dir = root / "detections" / "sentinel_playbook"
+    pb_dir.mkdir(parents=True, exist_ok=True)
+    (pb_dir / sidecar).write_text(
+        json.dumps({"triggers": {"t": {"type": "Request"}}, "actions": {}}), encoding="utf-8",
+    )
+    return _write(root, {
+        "id": "pb", "version": "1.0.0", "asset": "sentinel_playbook", "status": "production",
+        "payload": {"definitionFile": sidecar, "connections": []},
+    })
+
+
+@pytest.mark.parametrize("sidecar", ["pb.workflow.json", "shared.workflow.json"])
+def test_a_broken_sidecar_fails_its_playbook(tmp_path: Path, sidecar: str) -> None:
+    # The sidecar is named in `definitionFile`, not only `<stem>.*`.
+    _playbook(tmp_path, sidecar)
+    _repo(tmp_path)
+    (tmp_path / "detections" / "sentinel_playbook" / sidecar).write_text("{not json", encoding="utf-8")
+    result = _lint("--changed-since", "HEAD")
+    assert result.exit_code == 1, result.output
+    assert "ENVELOPE001" in _shown(result.output)["pb.yml"]
+    assert "Not shown:" not in result.output
+
+
+def test_an_edited_sidecar_shows_the_findings_it_enforces(tmp_path: Path) -> None:
+    _playbook(tmp_path, "shared.workflow.json")
+    _rules_file(tmp_path, """\
+schema_version: 1
+rules:
+  - id: CUSTOM-PB-DESC
+    kinds: [sentinel_playbook]
+    any_of: [metadata.description]
+    severity: error
+""")
+    _repo(tmp_path)
+    sidecar = tmp_path / "detections" / "sentinel_playbook" / "shared.workflow.json"
+    sidecar.write_text(
+        json.dumps({"triggers": {"t": {"type": "Request"}}, "actions": {}, "outputs": {}}),
+        encoding="utf-8",
+    )
+    result = _lint("--changed-since", "HEAD")
+    # Enforced because the playbook changed, so it must also be shown.
+    assert result.exit_code == 1, result.output
+    assert "CUSTOM-PB-DESC" in _shown(result.output)["pb.yml"]
+
+
+@pytest.mark.parametrize("extra", [[], ["--changed-since", "no-such-ref"]])
+def test_a_bot_branch_without_a_diff_keeps_custom_rules_informational(
+    tmp_path: Path, extra: list[str],
+) -> None:
+    _write(tmp_path, _analytic("no-desc", description=None))
+    _rules_file(tmp_path, _DESC_RULE.format(scope="all"))
+    _repo(tmp_path)
+    result = _lint(*extra, "--pr-branch", "collect/42")
+    assert result.exit_code == 0, result.output
+    custom = [l for l in result.output.splitlines() if "CUSTOM-DESC" in l]
+    assert custom and all(" info " in l and "not enforced here" in l for l in custom), custom
+    assert "collect/42" in result.output  # the scope line names the reason
+
+
+def test_decide_scope_keeps_the_bot_branch_without_a_diff(tmp_path: Path) -> None:
+    scope = decide_scope(None, tmp_path / "detections", "collect/42", ["collect/"])
+    assert scope.kind == "full"
+    assert scope.bot_branch
+
+
+def test_a_failed_comparison_is_named_as_the_scope_reason(tmp_path: Path) -> None:
+    _write(tmp_path, _analytic("rule-a"))
+    _repo(tmp_path)
+    result = _lint("--changed-since", "no-such-ref")
+    scope_line = next(l for l in result.output.splitlines() if l.startswith("Scope:"))
+    assert "could not compare with no-such-ref" in scope_line, scope_line
+
+
+def test_a_base_with_nested_detections_is_not_a_first_import(tmp_path: Path) -> None:
+    flat = _write(tmp_path, _analytic("rule"))
+    nested = flat.parent / "team" / flat.name
+    nested.parent.mkdir()
+    flat.rename(nested)
+    _repo(tmp_path)
+    nested.write_text(
+        nested.read_text(encoding="utf-8").replace("ago(1h)", "ago(1h"), encoding="utf-8",
+    )
+    result = _lint("--changed-since", "HEAD")
+    assert result.exit_code == 1, result.output
+    assert "First import" not in result.output
+
+
+def test_custom_report_shows_gaps_on_unchanged_files(tmp_path: Path) -> None:
+    _write(tmp_path, _analytic("old-no-desc", description=None))
+    edited = _write(tmp_path, _analytic("edited"))
+    _rules_file(tmp_path, _DESC_RULE.format(scope="changed"))
+    _repo(tmp_path)
+    _touch(edited)
+    result = _lint("--changed-since", "HEAD", "--custom-report")
+    assert result.exit_code == 0, result.output
+    assert "CUSTOM-DESC: 1 file(s)" in result.output
+    assert "CUSTOM-DESC" in _shown(result.output).get("old-no-desc.yml", []), result.output
+
+
+def test_lint_of_one_kind_folder_is_not_a_first_import_when_other_kinds_exist(
+    tmp_path: Path,
+) -> None:
+    _write(tmp_path, {**_analytic("existing"), "asset": "sentinel_hunting",
+                      "payload": {"displayName": "h", "query": _GOOD}})
+    _repo(tmp_path)
+    _write(tmp_path, _analytic("new-broken", _BROKEN))
+    _git(tmp_path, "add", "-A")
+    result = _lint("--changed-since", "HEAD", "--path", "detections/sentinel_analytic")
+    assert "First import" not in result.output, result.output
+    assert result.exit_code == 1, result.output
+
+
+def _gating_count(output: str) -> int:
+    lines = [l for l in output.splitlines() if "at-or-above severity" in l]
+    return int(lines[0].split()[0]) if lines else 0
+
+
+def test_findings_marked_not_enforced_never_fail_the_run(tmp_path: Path) -> None:
+    # --severity info gates every info finding, but not one the rule
+    # itself marks "(not enforced here)".
+    _write(tmp_path, _analytic("no-desc", description=None))
+    _repo(tmp_path)
+    without = _gating_count(_lint("--severity", "info").output)
+    _rules_file(tmp_path, _DESC_RULE.format(scope="changed"))
+    result = _lint("--severity", "info")
+    assert "not enforced here" in result.output, result.output
+    assert _gating_count(result.output) == without, result.output
+
+
+def test_a_rule_message_cannot_start_a_workflow_command(tmp_path: Path) -> None:
+    _write(tmp_path, _analytic("no-desc", description=None))
+    _rules_file(tmp_path, """\
+schema_version: 1
+rules:
+  - id: CUSTOM-DESC
+    kinds: [sentinel_analytic]
+    any_of: [payload.description]
+    severity: error
+    scope: all
+    message: |
+      first line
+      ::error file=x.yml::injected
+""")
+    summary = tmp_path / "summary.md"
+    result = _lint("--annotations", "off", "--summary-file", str(summary))
+    assert not any(l.startswith("::") for l in result.output.splitlines()), result.output
+    assert not any(l.startswith("::") for l in summary.read_text(encoding="utf-8").splitlines())
+
+
+def test_the_summary_table_escapes_pipes(tmp_path: Path) -> None:
+    _write(tmp_path, _analytic("no-desc", description=None))
+    _rules_file(tmp_path, _DESC_RULE.format(scope="all").replace("CUSTOM-DESC", "CUSTOM-A|B"))
+    summary = tmp_path / "summary.md"
+    _lint("--summary-file", str(summary))
+    rows = [l for l in summary.read_text(encoding="utf-8").splitlines() if "CUSTOM-A" in l and l.startswith("|")]
+    assert rows, summary.read_text(encoding="utf-8")
+    # Five cells: the pipe in the id is escaped, not a column break.
+    assert all(l.replace("\\|", "").count("|") == 6 for l in rows), rows
+
+
+@pytest.mark.parametrize("marker", ["::error file=x.yml::injected", "##[error]injected"])
+def test_finding_text_cannot_hold_a_workflow_command(tmp_path: Path, marker: str) -> None:
+    _write(tmp_path, _analytic("no-desc", description=None))
+    _rules_file(tmp_path, _DESC_RULE.format(scope="all") + f"    message: 'first line {marker}'\n")
+    summary = tmp_path / "summary.md"
+    result = _lint("--annotations", "off", "--summary-file", str(summary))
+    assert "CUSTOM-DESC" in result.output, result.output
+    for text in (result.output, summary.read_text(encoding="utf-8")):
+        assert "::error" not in text and "##[" not in text, text
+
+
+def test_a_kind_folder_from_inside_detections_is_not_a_first_import(
+    tmp_path: Path, monkeypatch,
+) -> None:
+    _write(tmp_path, _analytic("existing"))
+    _repo(tmp_path)
+    _write(tmp_path, _analytic("new-broken", _BROKEN))
+    _git(tmp_path, "add", "-A")
+    monkeypatch.chdir(tmp_path / "detections")
+    result = CliRunner().invoke(
+        cli, ["lint", "--path", "sentinel_analytic", "--changed-since", "HEAD"],
+        env={"GITHUB_HEAD_REF": "", "GITHUB_ACTIONS": "", "GITHUB_STEP_SUMMARY": "",
+             "GITHUB_BASE_REF": ""},
+    )
+    assert "First import" not in result.output, result.output
+    assert result.exit_code == 1, result.output

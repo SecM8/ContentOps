@@ -110,22 +110,24 @@ def decide_scope(
     *,
     first_import: bool = False,
     untracked: frozenset[Path] = frozenset(),
+    no_diff_reason: str = "no --changed-since or --changed given",
 ) -> LintScope:
     """Apply the scope rule (see the module docstring).
 
     ``untracked`` files outside the detections path (local scratch
     files) are never part of a pull request, so they do not widen the
-    scope; an untracked file inside it is a new detection and counts."""
-    if changed is None:
-        return LintScope(
-            FULL, "no --changed-since or --changed given",
-            None, False, first_import,
-        )
+    scope; an untracked file inside it is a new detection and counts.
+
+    A pipeline branch stays one without a diff (no base ref, or git
+    could not compare): its custom rules only inform either way.
+    ``no_diff_reason`` says why there is no diff."""
     if branch_matches(branch, bot_branches):
         return LintScope(
             FULL, f"pipeline pull request (branch {branch})",
             changed, True, first_import,
         )
+    if changed is None:
+        return LintScope(FULL, no_diff_reason, None, False, first_import)
     root = detections_path.resolve()
     outside = sorted(p for p in changed if not _is_under(p, root) and p not in untracked)
     if outside:

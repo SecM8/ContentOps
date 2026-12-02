@@ -408,6 +408,47 @@ from the commit history.
 
 ### Fixed
 
+- **Lint scope, custom rules and annotations: review follow-ups.**
+  - A playbook counts as changed when the sidecar its `definitionFile`
+    names changes, whatever the sidecar is called. A broken sidecar
+    used to be hidden as "not shown" and pass.
+  - A pipeline branch (`bot_branches`) stays one when git cannot
+    compare with the base, so `scope: all` custom rules only inform
+    there. The scope line now says "could not compare with REF".
+  - Detection files in subfolders of a kind folder count when lint
+    decides whether the base is a first import. A base with only
+    nested files used to read as a first import, so errors passed.
+  - `--custom-report` lists unchanged files' gaps with `--changed` and
+    `--changed-since` too, matching its count per rule.
+  - KQL line numbers are now lines of the YAML file, in the output,
+    the run summary and the pull-request annotation. They used to
+    count from the top of the query, so an annotation landed on the
+    wrong line. `--strict` no longer reports KQL101 twice.
+  - A `kinds:` entry that is not text (a list, a mapping) is
+    `CUSTOM000` instead of a crash.
+  - A key given twice in `config/lint_custom.yml` (a second `rules:`
+    block pasted at the end) is `CUSTOM000`. YAML kept the last one,
+    so the first block's rules were dropped without a word.
+    `schema_version: true` or `1.0` is no longer read as `1`.
+  - Changed files are read from git as they are: non-ASCII file names
+    (git printed them quoted, and Windows decoded them in its code
+    page or crashed; on Linux a name that is not UTF-8 is now named
+    as Python names it, so it still matches), both ends of a rename (a move from `overrides/`
+    into `detections/` now gets the full lint), and repository paths
+    when lint runs from a subfolder. `plan` / `apply --changed-since`
+    use the same list.
+  - `lint --path detections/<kind>` no longer reads a library without
+    that kind as a first import.
+  - A custom finding marked "(not enforced here)" never fails a run,
+    also with `--severity info`.
+  - Finding text prints on one line, with `::` and `##[` broken up,
+    so a rule id, message or file name cannot act as a GitHub workflow
+    command in the job log (the annotations lint prints on purpose
+    are unchanged); the run summary escapes `|` in table cells.
+  - A repeated key inside a `<<:` merge, or a second `<<:` in one
+    mapping, is `CUSTOM000` too; overriding a merged key is still fine.
+  - `contentops doctor` runs the same path typo check as lint, so a
+    rules file that fails lint no longer passes doctor.
 - **A missing or null query now fails lint (KQL003).** An empty,
   whitespace-only or comment-only query was already KQL003, but a query
   field that was absent or `null` skipped every KQL rule: lint passed

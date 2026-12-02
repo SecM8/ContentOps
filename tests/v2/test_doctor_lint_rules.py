@@ -92,3 +92,20 @@ def test_doctor_runs_the_check() -> None:
     from contentops.devex.doctor import run_checks
     names = [r.name for r in run_checks()]
     assert "lint_custom_rules" in names
+
+
+def test_a_path_typo_fails_doctor_as_it_fails_lint(tmp_path: Path) -> None:
+    (_config_dir(tmp_path) / "lint_custom.yml").write_text(
+        _EXAMPLE.replace("payload.description", "payload.descriptionText"), encoding="utf-8",
+    )
+    rule = tmp_path / "detections" / "sentinel_analytic" / "r.yml"
+    rule.parent.mkdir(parents=True)
+    rule.write_text(
+        "id: r\nversion: 1.0.0\nasset: sentinel_analytic\nstatus: production\n"
+        "payload:\n  kind: Scheduled\n  displayName: r\n  severity: Low\n"
+        "  query: SecurityEvent\n  description: d\n",
+        encoding="utf-8",
+    )
+    result = _check_lint_custom_rules()
+    assert result.status == "FAIL", result
+    assert "payload.description" in result.detail  # the suggestion

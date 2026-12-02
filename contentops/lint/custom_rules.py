@@ -118,6 +118,83 @@ class CustomLintRun:
 # ---------------------------------------------------------------------------
 
 
+class _UniqueKeyLoader(yaml.SafeLoader):
+    """SafeLoader that refuses a mapping key given twice. Plain YAML
+    keeps the last one, so a second ``rules:`` block pasted into the
+    file would drop the first block's rules without a word."""
+
+    def __init__(self, stream: Any) -> None:
+        super().__init__(stream)
+        self.unique_checked: set[int] = set()
+
+
+def _check_unique_keys(
+    loader: yaml.SafeLoader, node: yaml.MappingNode, deep: bool, checked: set[int],
+) -> None:
+    """Raise on a key given twice in ``node`` or in a mapping it merges
+    (``<<:``): SafeLoader flattens a merge source without constructing
+    it, so its keys are checked here. A key that overrides a merged one
+    is how merges work and stays allowed.
+
+    ``checked`` lives as long as the loader: flattening rewrites a node
+    in place (inherited keys next to the overriding ones), so a node is
+    checked once, the first time it is met, before any flattening."""
+    if id(node) in checked:
+        return
+    checked.add(id(node))
+    seen: set[Any] = set()
+    merged = False
+    for key_node, value_node in node.value:
+        if key_node.tag == "tag:yaml.org,2002:merge":
+            if merged:  # several sources go in one `<<:` list
+                raise yaml.constructor.ConstructorError(
+                    None, None, "key '<<' appears more than once", key_node.start_mark,
+                )
+            merged = True
+            sources = value_node.value if isinstance(value_node, yaml.SequenceNode) else [value_node]
+            for source in sources:
+                if isinstance(source, yaml.MappingNode):
+                    _check_unique_keys(loader, source, deep, checked)
+            continue
+        key = loader.construct_object(key_node, deep=deep)
+        try:
+            duplicate = key in seen
+        except TypeError:
+            continue  # unhashable: construct_mapping reports it
+        if duplicate:
+            raise yaml.constructor.ConstructorError(
+                None, None, f"key {key!r} appears more than once", key_node.start_mark,
+            )
+        seen.add(key)
+
+
+def _construct_unique_mapping(loader: yaml.SafeLoader, node: yaml.MappingNode, deep: bool = False):
+    _check_unique_keys(loader, node, deep, loader.unique_checked)
+    return loader.construct_mapping(node, deep=deep)
+
+
+_UniqueKeyLoader.add_constructor(
+    yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _construct_unique_mapping,
+)
+
+
+def _load_unique(text: str) -> Any:
+    """``yaml.safe_load`` that refuses a repeated key."""
+    loader = _UniqueKeyLoader(text)
+    try:
+        return loader.get_single_data()
+    finally:
+        loader.dispose()
+
+
+def is_not_enforced(finding: LintFinding) -> bool:
+    """True for a custom finding reported as "(not enforced here)": it
+    informs and never fails a run, whatever ``--severity`` is."""
+    return finding.rule_id.startswith(RULE_ID_PREFIX) and finding.message.endswith(
+        NOT_ENFORCED_SUFFIX,
+    )
+
+
 def _config_error(message: str, line: int | None = None) -> LintFinding:
     return LintFinding(
         rule_id=CONFIG_RULE_ID, severity="error",
@@ -150,7 +227,7 @@ def _rule_problems(raw: Any, index: int) -> tuple[CustomRule | None, list[str]]:
     else:
         valid = {a.value for a in Asset}
         for k in raw_kinds:
-            if k in valid:
+            if isinstance(k, str) and k in valid:
                 kinds.append(Asset(k))
             else:
                 problems.append(
@@ -259,7 +336,7 @@ def load_custom_rules(path: Path) -> tuple[CustomRulesConfig, list[LintFinding]]
     if not path.exists():
         return CustomRulesConfig(), []
     try:
-        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+        data = _load_unique(path.read_text(encoding="utf-8"))
     except yaml.YAMLError as exc:
         mark = getattr(exc, "problem_mark", None)
         line = mark.line + 1 if mark is not None else None
@@ -280,7 +357,7 @@ def load_custom_rules(path: Path) -> tuple[CustomRulesConfig, list[LintFinding]]
         ))
 
     version = data.get("schema_version", 1)
-    if version != 1:
+    if type(version) is not int or version != 1:  # not True, 1.0 or "1"
         findings.append(_config_error(f"schema_version must be 1 (got {version!r})"))
 
     bot_branches = DEFAULT_BOT_BRANCHES
@@ -566,6 +643,7 @@ __all__ = [
     "DEFAULT_BOT_BRANCHES",
     "DEFAULT_SKIP_BRANCHES",
     "NOT_ENFORCED_SUFFIX",
+    "is_not_enforced",
     "RULE_ID_PREFIX",
     "apply_builtin_overrides",
     "branch_is_skipped",

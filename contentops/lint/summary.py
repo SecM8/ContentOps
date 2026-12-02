@@ -99,6 +99,32 @@ def _severities(values: Iterable[str]) -> str:
     return ", ".join(sorted(set(values), key=lambda s: -SEVERITY_RANK.get(s, -1)))
 
 
+def safe_text(text: str) -> str:
+    """``text`` with GitHub Actions workflow-command markers broken up
+    (``::`` and the older ``##[``), so text from a detection or the
+    rules file is never read as a command in the job log. The
+    annotations lint prints on purpose are written separately."""
+    out = str(text)
+    while "::" in out:
+        out = out.replace("::", ": :")
+    while "##[" in out:
+        out = out.replace("##[", "## [")
+    return out
+
+
+def one_line(text: str) -> str:
+    """``text`` on one line, made safe for the log (``safe_text``). A
+    finding's message or a custom rule's id can hold line breaks
+    (``message: |``), which would also break a list or table in the
+    run summary."""
+    return safe_text(" ".join(str(text).split()))
+
+
+def _cell(text: str) -> str:
+    """``text`` for a markdown table cell: one line, ``|`` escaped."""
+    return one_line(text).replace("|", "\\|")
+
+
 def render_summary(
     *,
     scope_line: str,
@@ -129,7 +155,7 @@ def render_summary(
             items = by_rule[rule_id]
             fails = "yes" if any(i.fails for i in items) else "no"
             lines.append(
-                f"| {rule_id} | {_severities(i.finding.severity for i in items)} | "
+                f"| {_cell(rule_id)} | {_severities(i.finding.severity for i in items)} | "
                 f"{len({i.path for i in items})} | {len(items)} | {fails} |"
             )
     else:
@@ -150,7 +176,7 @@ def render_summary(
         if not hint and rule_id.startswith("CUSTOM-"):
             hint = "See config/lint_custom.yml."
         if hint:
-            hints.append(f"- **{rule_id}**: {hint}")
+            hints.append(f"- **{one_line(rule_id)}**: {one_line(hint)}")
 
     if error_files or hints:
         lines += ["", "#### Start here", ""]
@@ -159,7 +185,7 @@ def render_summary(
         lines.append("")
         names = sorted(error_files)
         for name in names[:START_HERE_LIMIT]:
-            lines.append(f"- `{name}`: {', '.join(error_files[name])}")
+            lines.append(f"- `{name}`: {one_line(', '.join(error_files[name]))}")
         if len(names) > START_HERE_LIMIT:
             lines.append(f"- … and {len(names) - START_HERE_LIMIT} more file(s)")
         lines.append("")
