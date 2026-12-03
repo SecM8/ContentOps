@@ -96,14 +96,20 @@ jobs:
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # The tip the bump is built on. The push only goes through while
+          # the branch is still there: if the author pushed, or force-pushed
+          # a reset that removed commits, a plain push would still be a
+          # fast-forward from the reset tip and bring those commits back.
+          checked_out="$(git rev-parse HEAD)"
           git add -- detections
           git commit --signoff --quiet -m "chore(version): bump the version of $COUNT changed detection(s)"
           auth="$(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
           echo "::add-mask::$auth"
           if git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" \
-              push --quiet origin "HEAD:$HEAD_REF" 2> "$RUNNER_TEMP/push.err"; then
+              push --quiet --force-with-lease="refs/heads/$HEAD_REF:$checked_out" \
+              origin "HEAD:refs/heads/$HEAD_REF" 2> "$RUNNER_TEMP/push.err"; then
             echo "pushed=true" >> "$GITHUB_OUTPUT"
-          elif grep -qE "non-fast-forward|fetch first" "$RUNNER_TEMP/push.err"; then
+          elif grep -qE "stale info|non-fast-forward|fetch first" "$RUNNER_TEMP/push.err"; then
             # The author pushed meanwhile; that push runs this again.
             echo "::notice::The branch moved while the versions were bumped; the next run adds them."
             echo "pushed=false" >> "$GITHUB_OUTPUT"

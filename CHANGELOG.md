@@ -72,7 +72,10 @@ from the commit history.
     line each by the bot, the version check and `contentops
     version-bump`, so they never act as a workflow command (`--json`
     writes `::` and `##[` as JSON escapes; the decoded report is the
-    same).
+    same). The bot's push only goes through while the branch is still at
+    the tip it read (`--force-with-lease`): a reset the author
+    force-pushed meanwhile is never undone, and a new push from the
+    author simply runs the bot again.
   - A detection the base branch also changed since the pull request
     started is not bumped: bumping from the branch's start could land on
     the base branch's version (also when the base branch renamed it).

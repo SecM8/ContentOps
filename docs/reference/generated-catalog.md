@@ -306,7 +306,7 @@ Total: **8** asset kinds (detection-engineering taxonomy plus support assets).
 
 ## Tests
 
-Unit: **224** files, **2824** test functions. Integration: **13** files, **19** test functions.
+Unit: **224** files, **2825** test functions. Integration: **13** files, **19** test functions.
 
 ### Unit tests (`tests/v2/`)
 
@@ -525,7 +525,7 @@ Unit: **224** files, **2824** test functions. Integration: **13** files, **19** 
 | `tests/v2/test_upstream_whatsnew.py` | 9 |
 | `tests/v2/test_url_path_safety.py` | 8 |
 | `tests/v2/test_version_bump.py` | 33 |
-| `tests/v2/test_version_bump_workflow.py` | 14 |
+| `tests/v2/test_version_bump_workflow.py` | 15 |
 | `tests/v2/test_watchlist_model.py` | 10 |
 | `tests/v2/test_workflow_hardening.py` | 33 |
 | `tests/v2/test_workflow_state_and_telemetry.py` | 6 |

@@ -141,8 +141,20 @@ def test_the_pull_request_checkout_keeps_no_credentials() -> None:
 
 def test_a_failed_push_fails_unless_the_branch_just_moved() -> None:
     push = str(_step("Commit and push").get("run", ""))
-    assert "non-fast-forward" in push and "fetch first" in push
+    assert "non-fast-forward" in push and "fetch first" in push and "stale info" in push
     assert "exit 1" in push
+
+
+def test_the_push_never_brings_back_commits_the_author_removed() -> None:
+    # The author force-pushes a reset while the bot bumps: the bot's commit
+    # sits on the old tip, which is still a fast-forward from the reset one,
+    # so a plain push would restore the removed commits. The push only goes
+    # through while the branch is still at the tip the bot checked out.
+    push = str(_step("Commit and push").get("run", ""))
+    assert 'checked_out="$(git rev-parse HEAD)"' in push
+    assert push.index('checked_out="$(git rev-parse HEAD)"') < push.index("git commit")
+    assert '--force-with-lease="refs/heads/$HEAD_REF:$checked_out"' in push
+    assert '"HEAD:refs/heads/$HEAD_REF"' in push
 
 
 def test_the_comment_asks_for_the_file_in_place_of_a_link() -> None:
