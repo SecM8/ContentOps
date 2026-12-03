@@ -1,209 +1,99 @@
 # SPDX-FileCopyrightText: 2026 KustoKing / SecM8
 # SPDX-License-Identifier: Apache-2.0
-
 """Fail CI when a detection envelope changed but its ``version`` field did not.
 
-DESIGN §4 requires reviewers to bump ``version`` on every meaningful
-change, but nothing enforced it — so the entire corpus has ``version:
-0.0.0`` and the field is dead weight. This script closes the gap: for
-every YAML file under ``detections/`` whose content differs from the
-merge base, parse the envelope, parse the same envelope at the merge
-base, and refuse the change if both sides report the identical version.
+DESIGN §4 requires a new ``version`` on every meaningful change. For every
+YAML file under ``detections/`` that the pull request changed (``base...HEAD``),
+the envelope is compared with the base; the check refuses it when the
+content changed and the version did not. The rules live in
+``contentops.version_bump``, shared with ``contentops version-bump`` (which
+the pull-request bot runs), so the check and the bump never disagree:
 
-Limitations (intentional, to keep CI fast):
-  * Pure semver comparison; no ordering check beyond "must differ".
-  * Files that are added (no base version) are exempt.
-  * Files that are deleted are exempt.
-  * Cosmetic-only diffs are exempt: the envelope is YAML-parsed on both
-    sides and compared by content (the ``version`` key set aside), so a
-    semantically-identical edit (whitespace, key reorder, comment, CRLF)
-    does not demand a version bump.
+  * Cosmetic-only diffs (whitespace, key order, comments, CRLF) are exempt:
+    the envelope is YAML-parsed on both sides and compared without its
+    ``version``.
+  * New and deleted files are exempt; a renamed file is compared with its
+    old path; a changed playbook sidecar (``.workflow.json``) needs a bump of
+    the envelope that loads it.
+  * Pure "must differ" check, no ordering.
+
+``CONTENTOPS_VERSION_BUMP_BOT=true`` (set by validate.yml when the bot runs
+on this pull request) tells the author that the bot adds the bump.
 
 Exit codes:
-  0 — every changed file has a bumped version (or is new / deleted).
-  1 — at least one file changed without a version bump.
+  0 — every changed file has a new version (or is new / deleted).
+  1 — at least one file changed without a new version.
   2 — git plumbing failed (unexpected; surfaces as CI red).
 """
 
 from __future__ import annotations
 
-import subprocess
+import os
 import sys
 from pathlib import Path
 
-import yaml
+# Local runs without an installed package: find contentops in the repo.
+_REPO_ROOT = str(Path(__file__).resolve().parents[1])
+if _REPO_ROOT not in sys.path:
+    sys.path.append(_REPO_ROOT)
 
-DETECTIONS_ROOT = "detections/"
+from contentops.utils.git_diff import GitDiffError  # noqa: E402
+from contentops.version_bump import (  # noqa: E402
+    DETECTIONS_ROOT,
+    SIDECAR_SUFFIX,
+    find_needed_bumps,
+)
+from contentops.version_bump import parse_doc as _parse_doc  # noqa: E402
+from contentops.version_bump import requires_bump as _requires_bump  # noqa: E402
 
-
-def _run(*args: str) -> str:
-    result = subprocess.run(
-        ["git", *args],
-        check=True,
-        capture_output=True,
-        text=True,
-    )
-    return result.stdout
-
-
-SIDECAR_SUFFIX = ".workflow.json"
-
-
-def _changed_files(base_ref: str) -> list[tuple[str, str]]:
-    """Changed envelopes as ``(path now, path at the base)``.
-
-    A renamed envelope keeps its base path (``-M``), so a rename plus a
-    content edit is compared with the old file instead of passing as new.
-    A changed playbook sidecar (``.workflow.json``) counts as a change to
-    the envelope that loads it, so editing the Logic App definition also
-    demands a bump.
-    """
-    out = _run("diff", "-M", "--name-status", f"{base_ref}...HEAD", "--", DETECTIONS_ROOT)
-    files: set[tuple[str, str]] = set()
-    for line in out.splitlines():
-        parts = line.split("\t")
-        if len(parts) < 2:
-            continue
-        status, path = parts[0], parts[-1]
-        base_path = parts[1] if status[:1] in ("R", "C") and len(parts) >= 3 else path
-        if path.endswith((".yml", ".yaml")):
-            files.add((path, base_path))
-        elif path.endswith(SIDECAR_SUFFIX):
-            files.update((env, env) for env in _envelopes_for_sidecar(path))
-    return sorted(files)
+BOT_ENV = "CONTENTOPS_VERSION_BUMP_BOT"
 
 
-def _definition_file(yml_path: str, doc: dict | None) -> str:
-    """The sidecar an envelope loads: its ``payload.definitionFile`` next to
-    it, else ``<envelope stem>.workflow.json``."""
-    payload = doc.get("payload") if isinstance(doc, dict) else None
-    name = payload.get("definitionFile") if isinstance(payload, dict) else None
-    folder = yml_path.rsplit("/", 1)[0] if "/" in yml_path else ""
-    if isinstance(name, str) and name:
-        return f"{folder}/{name}" if folder else name
-    return yml_path.rsplit(".", 1)[0] + SIDECAR_SUFFIX
-
-
-def _envelopes_for_sidecar(sidecar: str) -> list[str]:
-    """Envelopes in the sidecar's folder that load it (working tree).
-
-    The file names need not match: ``contentops new --out custom.yml`` writes
-    ``<id>.workflow.json`` and records it as ``definitionFile``. Falls back
-    to ``<sidecar stem>.yml`` when no envelope names the sidecar.
-    """
-    folder = Path(sidecar).parent
-    found: list[str] = []
-    if folder.is_dir():
-        for candidate in sorted([*folder.glob("*.yml"), *folder.glob("*.yaml")]):
-            try:
-                doc = _parse_doc(candidate.read_text(encoding="utf-8"))
-            except (OSError, UnicodeDecodeError):
-                continue
-            path = candidate.as_posix()
-            if _definition_file(path, doc) == sidecar:
-                found.append(path)
-    return found or [sidecar[: -len(SIDECAR_SUFFIX)] + ".yml"]
-
-
-def _parse_doc(text: str) -> dict | None:
-    try:
-        doc = yaml.safe_load(text)
-    except yaml.YAMLError:
-        return None
-    return doc if isinstance(doc, dict) else None
-
-
-def _sidecar_text(ref: str | None, yml_path: str, doc: dict | None = None) -> str | None:
-    """Content of the playbook sidecar the envelope at ``yml_path`` loads,
-    at ``ref`` (None = working tree), or None when there is no sidecar.
-    ``doc`` is that envelope parsed at the same ref (for ``definitionFile``)."""
-    if not yml_path.endswith((".yml", ".yaml")):
-        return None
-    sidecar = _definition_file(yml_path, doc)
-    if ref is None:
-        p = Path(sidecar)
-        return p.read_text(encoding="utf-8") if p.exists() else None
-    return _file_at_ref(ref, sidecar)
-
-
-def _requires_bump(head_text: str, base_text: str) -> str | None:
-    """Return a failure message if ``head_text`` changed semantically from
-    ``base_text`` without a version bump, else ``None``.
-
-    The envelope is YAML-parsed on both sides and the ``version`` key is
-    set aside; the remaining bodies are compared by ``dict`` equality,
-    which ignores key order, indentation, comments, and line endings. So a
-    cosmetic-only edit compares equal and demands no bump. Unparseable
-    input is exempt — the validate step owns that failure.
-    """
-    head_doc = _parse_doc(head_text)
-    base_doc = _parse_doc(base_text)
-    if head_doc is None or base_doc is None:
-        return None
-    head_body = {k: v for k, v in head_doc.items() if k != "version"}
-    base_body = {k: v for k, v in base_doc.items() if k != "version"}
-    if head_body == base_body:
-        return None  # semantically identical — cosmetic edit, no bump needed
-    head_v = head_doc.get("version")
-    base_v = base_doc.get("version")
-    if head_v is None or base_v is None:
-        return None
-    if str(head_v) == str(base_v):
-        return f"version unchanged ({head_v}) but content changed"
-    return None
-
-
-def _file_at_ref(ref: str, path: str) -> str | None:
-    try:
-        return _run("show", f"{ref}:{path}")
-    except subprocess.CalledProcessError:
-        return None  # File didn't exist at base ref → newly added, exempt.
+def _how_to_fix(needed: list | None = None) -> str:
+    """What the author does next. ``needed`` holds the failures; a
+    symbolic link cannot be bumped, by the bot or by anyone: the file
+    itself has to be put in its place."""
+    needed = needed or []
+    lines: list[str] = []
+    if any(item.linked for item in needed):
+        lines.append(
+            "contentops does not follow symbolic links under detections/: put "
+            "the file itself in place of each link."
+        )
+    if not needed or not all(item.linked for item in needed):
+        if os.environ.get(BOT_ENV, "").strip().lower() == "true":
+            lines.append(
+                "The version-bump bot adds this to your pull request within a minute. "
+                "You don't need to change the version yourself.\n"
+                "No commit or comment from the bot after a few minutes? Its run "
+                "(Actions -> Version bump) says why. Raise the last number of "
+                "`version` by hand (1.0.3 -> 1.0.4), or ask the reviewer."
+            )
+        else:
+            lines.append(
+                "Bump the `version` field in each changed envelope before merge: run "
+                "`contentops version-bump` (or `python -m contentops version-bump`), or "
+                "raise the last number of `version` by hand."
+            )
+    return "\n" + "\n".join(lines)
 
 
 def main(base_ref: str) -> int:
     try:
-        changed = _changed_files(base_ref)
-    except subprocess.CalledProcessError as exc:
-        print(f"git diff failed: {exc.stderr}", file=sys.stderr)
+        needed = find_needed_bumps(base_ref, committed=True)
+    except GitDiffError as exc:
+        print(f"git diff failed: {exc}", file=sys.stderr)
         return 2
-
-    failures: list[str] = []
-    for path, base_path in changed:
-        head_text = Path(path).read_text(encoding="utf-8") if Path(path).exists() else None
-        if head_text is None:
-            continue  # Deletion.
-        base_text = _file_at_ref(base_ref, base_path)
-        if base_text is None:
-            continue  # New file.
-        msg = _requires_bump(head_text, base_text)
-        if msg is None:
-            # Unchanged envelope body: a changed sidecar still needs a bump.
-            head_sidecar = _sidecar_text(None, path, _parse_doc(head_text))
-            base_sidecar = _sidecar_text(base_ref, base_path, _parse_doc(base_text))
-            if head_sidecar is not None and base_sidecar is not None and head_sidecar != base_sidecar:
-                head_doc = _parse_doc(head_text)
-                base_doc = _parse_doc(base_text)
-                if (
-                    head_doc is not None and base_doc is not None
-                    and str(head_doc.get("version")) == str(base_doc.get("version"))
-                ):
-                    msg = (
-                        f"version unchanged ({head_doc.get('version')}) but the "
-                        f"{SIDECAR_SUFFIX} sidecar changed"
-                    )
-        if msg:
-            failures.append(f"{path}: {msg}")
-
-    if failures:
+    if needed:
         print("Version-bump check failed:", file=sys.stderr)
-        for line in failures:
-            print(f"  - {line}", file=sys.stderr)
-        print(
-            "\nBump the `version` field in each changed envelope before merge.",
-            file=sys.stderr,
-        )
+        for item in needed:
+            print(f"  - {item.path}: {item.reason}", file=sys.stderr)
+        print(_how_to_fix(needed), file=sys.stderr)
         return 1
     return 0
+
+
+__all__ = ["DETECTIONS_ROOT", "SIDECAR_SUFFIX", "_parse_doc", "_requires_bump", "main"]
 
 
 if __name__ == "__main__":

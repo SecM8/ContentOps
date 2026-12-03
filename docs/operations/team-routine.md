@@ -79,6 +79,7 @@ run Monday morning UTC):
 
 | Symptom | Why | What to do |
 |---|---|---|
+| `version-bump check failed` on a person's PR | The detection changed and its `version` did not. | Nothing for the author to do: the version-bump bot adds the new version within a minute (one commit, one comment). **If the last commit is the bot's, close and reopen the PR** so the checks run on it. If the bot is switched off (`CONTENTOPS_AUTO_VERSION_BUMP=false`), the author runs `contentops version-bump` or raises the version by hand. |
 | `version-bump check failed` on a drift PR | The drift PR imported portal edits under an unchanged `version`. | Recent tool versions bump the version automatically on re-import — sync the tool. Until then, bump `version` in the listed files on the PR branch. See [troubleshooting](../troubleshooting.md#version-bump-check-failed). |
 | `Extra inputs are not permitted` on a Defender `status` / `description` | Graph replaced `isEnabled` with `status` and added `description`; older tool versions reject both. | Sync the tool from upstream; no YAML change needed. See [troubleshooting](../troubleshooting.md#extra-inputs-are-not-permitted-on-a-defender-status--description). |
 | `could not add label: 'pipeline-alert' not found` | A job with an `upstream` remote sent `gh` to the public mirror instead of your repo (no `GH_REPO`). | Sync the tool from upstream; add `GH_REPO: ${{ github.repository }}` to any fork-local workflow that adds `upstream`. See [troubleshooting](../troubleshooting.md#could-not-add-label-pipeline-alert-not-found). |

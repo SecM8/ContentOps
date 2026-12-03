@@ -102,13 +102,40 @@ def _load_script():
     return mod
 
 
-def test_version_bump_script_maps_sidecar_to_envelope(monkeypatch) -> None:
-    mod = _load_script()
-    monkeypatch.setattr(mod, "_run", lambda *args: (
-        "M\tdetections/sentinel_playbook/pb-one.workflow.json\n"
-        "M\tdetections/sentinel_analytic/x.yml\n"
-    ))
-    assert mod._changed_files("origin/main") == [
+def _sidecar_git(root: Path, *args: str) -> None:
+    import subprocess
+    subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True, text=True)
+
+
+def _sidecar_repo(root: Path, env_text: str) -> Path:
+    """``main`` with a playbook and its sidecar, then a branch ``change``."""
+    for args in (("init", "-q", "-b", "main"), ("config", "user.email", "t@example.com"),
+                 ("config", "user.name", "t"), ("config", "commit.gpgsign", "false")):
+        _sidecar_git(root, *args)
+    d = root / "detections" / "sentinel_playbook"
+    d.mkdir(parents=True)
+    (d / "pb-one.yml").write_text(env_text, encoding="utf-8")
+    (d / "pb-one.workflow.json").write_text('{"actions": {}}', encoding="utf-8")
+    a = root / "detections" / "sentinel_analytic"
+    a.mkdir(parents=True)
+    (a / "x.yml").write_text("id: x\nversion: 1.0.0\n", encoding="utf-8")
+    _sidecar_git(root, "add", ".")
+    _sidecar_git(root, "commit", "-q", "-m", "base")
+    _sidecar_git(root, "switch", "-q", "-c", "change")
+    return root
+
+
+_SIDECAR_ENV = yaml.safe_dump({"id": "pb-one", "version": "1.0.0", "asset": "sentinel_playbook",
+                               "status": "production", "payload": {"definitionFile": "pb-one.workflow.json"}})
+
+
+def test_version_bump_script_maps_sidecar_to_envelope(tmp_path: Path, monkeypatch) -> None:
+    from contentops.version_bump import _changed_files
+    root = _sidecar_repo(tmp_path, _SIDECAR_ENV)
+    (root / "detections/sentinel_playbook/pb-one.workflow.json").write_text('{"actions": {"new": {}}}', encoding="utf-8")
+    (root / "detections/sentinel_analytic/x.yml").write_text("id: x\nversion: 1.0.1\n", encoding="utf-8")
+    _sidecar_git(root, "commit", "-q", "-am", "edit")
+    assert _changed_files(root.resolve(), "main", committed=True) == [
         ("detections/sentinel_analytic/x.yml", "detections/sentinel_analytic/x.yml"),
         ("detections/sentinel_playbook/pb-one.yml", "detections/sentinel_playbook/pb-one.yml"),
     ]
@@ -116,24 +143,14 @@ def test_version_bump_script_maps_sidecar_to_envelope(monkeypatch) -> None:
 
 def test_version_bump_script_requires_bump_when_only_sidecar_changed(tmp_path: Path, monkeypatch) -> None:
     mod = _load_script()
-    monkeypatch.chdir(tmp_path)
-    env_text = yaml.safe_dump({"id": "pb-one", "version": "1.0.0", "asset": "sentinel_playbook",
-                               "status": "production", "payload": {"definitionFile": "pb-one.workflow.json"}})
-    d = tmp_path / "detections" / "sentinel_playbook"
-    d.mkdir(parents=True)
-    (d / "pb-one.yml").write_text(env_text, encoding="utf-8")
+    root = _sidecar_repo(tmp_path, _SIDECAR_ENV)
+    monkeypatch.chdir(root)
+    d = root / "detections" / "sentinel_playbook"
     (d / "pb-one.workflow.json").write_text('{"actions": {"new": {}}}', encoding="utf-8")
-
-    base_files = {
-        "detections/sentinel_playbook/pb-one.yml": env_text,
-        "detections/sentinel_playbook/pb-one.workflow.json": '{"actions": {}}',
-    }
-    monkeypatch.setattr(mod, "_changed_files", lambda ref: [
-        ("detections/sentinel_playbook/pb-one.yml", "detections/sentinel_playbook/pb-one.yml"),
-    ])
-    monkeypatch.setattr(mod, "_file_at_ref", lambda ref, path: base_files.get(path))
-    assert mod.main("origin/main") == 1
+    _sidecar_git(root, "commit", "-q", "-am", "edit the definition only")
+    assert mod.main("main") == 1
 
     # Bumped version passes.
-    (d / "pb-one.yml").write_text(env_text.replace("1.0.0", "1.0.1"), encoding="utf-8")
-    assert mod.main("origin/main") == 0
+    (d / "pb-one.yml").write_text(_SIDECAR_ENV.replace("1.0.0", "1.0.1"), encoding="utf-8")
+    _sidecar_git(root, "commit", "-q", "-am", "bump")
+    assert mod.main("main") == 0

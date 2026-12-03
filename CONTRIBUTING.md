@@ -74,6 +74,16 @@ git config commit.gpgsign true && git config format.signoff true
 A missing sign-off will be flagged by the DCO check on the pull
 request and will block merge until fixed.
 
+## Detection changes need a new version
+
+Every change to a detection needs a new `version:` (CI checks it). You
+don't have to do it yourself: on a pull request, the version-bump bot adds
+the next patch version (`1.0.3` → `1.0.4`) as one commit and tells you on
+the pull request. Update your copy before you push again: in VS Code click
+**Sync Changes**; on the command line run `git pull`. To do it locally
+instead, run `contentops version-bump`. Formatting-only edits need no new
+version.
+
 ## Branch protection requirements (`main`)
 
 Branch protection on `main` MUST be configured manually in repository settings

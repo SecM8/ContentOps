@@ -332,31 +332,52 @@ for the schema.
 
 ### `version-bump check failed`
 
-**Looks like (in CI):**
+**Looks like (in CI, step "version-bump check"):**
 
 ```
-detections/sentinel_analytic/my-rule.yml:
-  before: 0.1.0
-  after:  0.1.0
-  diff:   present
-error: file changed without a version bump
+Version-bump check failed:
+  - detections/sentinel_analytic/my-rule.yml: version unchanged (1.0.3) but content changed
+
+The version-bump bot adds this to your pull request within a minute. You don't need to change the version yourself.
+No commit or comment from the bot after a few minutes? Its run (Actions -> Version bump) says why. Raise the last number of `version` by hand (1.0.3 -> 1.0.4), or ask the reviewer.
 ```
 
-**Why:** the `scripts/check_version_bump.py` CI gate refuses any
-PR that changes an envelope's content without bumping the
-`version:` field — silent overwrites would defeat the audit trail.
+**Why:** every change to a detection needs a new `version` (the
+`scripts/check_version_bump.py` gate), so the audit trail can tell the
+versions apart. That includes severity, thresholds, MITRE mapping, alert
+title and enable/disable changes, not only the query. Formatting-only
+edits (whitespace, key order, comments, line endings) don't count. A
+changed playbook sidecar (`.workflow.json`) counts as a change to the
+envelope that loads it.
 
-**Fix:** bump the version in your envelope:
+**Fix:**
 
-```yaml
-# detections/sentinel_analytic/my-rule.yml
-id: my-rule
-version: 0.1.1   # was 0.1.0
-```
-
-Whitespace-only diffs still trip the check — that's intentional
-(if the diff doesn't matter, revert the cosmetic edit; otherwise
-bump).
+- **Pull request from a branch of this repository: nothing.** The
+  version-bump bot (`version-bump.yml`) adds a commit with the next patch
+  version and comments on the pull request. Before you push again, update
+  your copy: in VS Code click **Sync Changes**; on the command line run
+  `git pull`. The checks on the bot's commit run on your next push, or
+  when the reviewer closes and reopens the pull request.
+- **Bot switched off** (`CONTENTOPS_AUTO_VERSION_BUMP=false`) **or a
+  fork:** run `contentops version-bump` (or `python -m contentops
+  version-bump`) and commit the result, or raise the last number of
+  `version` by hand (`1.0.3` → `1.0.4`).
+- **A version that is not a plain `X.Y.Z`** (such as `1.0.0-rc1`) is never
+  rewritten: set the new version by hand.
+- **The base branch changed the same detection after you started** (for
+  example it is at `1.0.1` there): the bot leaves it alone and says so in
+  its comment, because the version it would give could equal the base
+  branch's. Bring the latest base branch into yours (VS Code: **Source
+  Control** → **…** → **Branch** → **Merge…** → `origin/main`; command line:
+  `git pull origin main`), push, and the bot adds the next version.
+- **No commit or comment from the bot after a few minutes:** open its run
+  (**Actions** → **Version bump**). It says why: for example a repository
+  rule that refuses its push (the run fails with "Could not push the
+  version bump"), or the bot was switched off after the check ran. Raise
+  the version by hand as above, or ask the reviewer.
+- **A detection, its folder or its playbook sidecar is a symbolic link:**
+  contentops never follows links, so neither the check nor the bot can
+  tell what changed. Put the file itself there.
 
 ### `catalog drift: docs/reference/generated-catalog.md disagrees with the regenerated output`
 

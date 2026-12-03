@@ -47,6 +47,37 @@ from the commit history.
 
 ### Added
 
+- **The version bump is done for you.** Every change to a detection needs
+  a new `version`, and authors used to add it by hand after CI went red.
+  - `contentops version-bump` gives each detection a branch changed the
+    next patch version, with the same rules as the CI check (shared in
+    `contentops/version_bump.py`). Already bumped, formatting-only, new
+    and deleted files are left alone, so running it twice changes
+    nothing. `--check` only reports; `--json` is for the bot.
+  - The version-bump bot (`.github/workflows/version-bump.yml`) runs it on
+    every pull request from a branch of the repository that changes
+    detections, pushes one signed-off commit and leaves one plain comment
+    for the author. On by default; the repository variable
+    `CONTENTOPS_AUTO_VERSION_BUMP=false` turns it off. The tool comes from
+    the base branch, so the pull request's own code never runs with the
+    write token. With the built-in token the bot's commit starts no
+    checks until the next push or a close and reopen; with
+    `AUTO_PR_TOKEN` they start at once. The bot runs the engine through
+    `scripts/version_bump_bot.py` with `python -I` (never the CLI, which
+    loads a `.env`), and the pull request checkout keeps no credentials.
+    A symbolic link is never followed: a changed detection that is, or
+    loads, one fails the version check, and the bot asks for the file
+    itself instead of reading or rewriting what the link points to.
+  - A detection the base branch also changed since the pull request
+    started is not bumped: bumping from the branch's start could land on
+    the base branch's version (also when the base branch renamed it).
+    The comment asks the author to bring the base branch in first; the
+    next run then bumps it.
+  - The version check in `validate.yml` tells the author the bot adds the
+    bump. `bump_patch_in_text` now keeps Windows line endings (it skipped
+    a `version:` line ending in `\r\n`), and the check reads git output as
+    UTF-8 on Windows too, with line endings ignored as before (a playbook
+    sidecar stored with CRLF is not a change).
 - **Built-in rule severities per deployment.** `builtin:` in
   `config/lint_custom.yml` sets the severity of built-in warning and info
   rules (e.g. `META001: info` to quiet it, `META004: error` to require

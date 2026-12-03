@@ -72,6 +72,7 @@ from contentops.cli.commands import (
     undeployed_rules_cmd,
     unlock_cmd,
     upstream_group,
+    version_bump_cmd,
 )
 
 cli.add_command(plan_cmd)
@@ -119,5 +120,6 @@ cli.add_command(state_group)
 cli.add_command(status_group)
 cli.add_command(upstream_group)
 cli.add_command(alerts_group)
+cli.add_command(version_bump_cmd)
 
 __all__ = ["cli"]

@@ -20,7 +20,7 @@
 - [ ] sentinel_parser
 - [ ] defender_custom_detection
 - [ ] sentinel_automation_rule (suppression / response — see the blast-radius note in `docs/assets/sentinel_automation_rules.md`)
-- [ ] sentinel_playbook (`.yml` + `.workflow.json` sidecar — bump `version` for either)
+- [ ] sentinel_playbook (`.yml` + `.workflow.json` sidecar — a change to either needs a new `version`; the version-bump bot adds it)
 - [ ] pipeline / workflow / docs only
 
 ## Plan output

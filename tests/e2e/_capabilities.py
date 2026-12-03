@@ -63,6 +63,12 @@ class Capability:
 #
 # Each entry must carry a one-line justification.
 INTENTIONALLY_UNCOVERED: dict[str, str] = {
+    "version-bump": (
+        "Local git and file operation (no tenant call): it bumps the version "
+        "of the detections a branch changed. Covered against real temporary "
+        "git repositories by tests/v2/test_version_bump.py, and end to end by "
+        "the version-bump bot workflow."
+    ),
     "test": (
         "contentops test invokes pytest as a subprocess; including it in "
         "the matrix would recurse into the same test session."

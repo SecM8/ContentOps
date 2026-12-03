@@ -99,6 +99,7 @@ drift.
 | `upstream check-schemas` | command | Diff LA workspace table schemas against the kql_strict baseline (F1.1). |
 | `upstream check-templates` | command | Diff `alertRuleTemplates` against the committed manifest (closes G4). |
 | `upstream pre-pr-refresh` | command | One-shot pre-PR refresh: runs both check-schemas commands when allowed. |
+| `version-bump` | command | Give every detection this branch changed the next patch version. |
 
 ## Command traceability (Action -> Function -> Script -> Workflow)
 
@@ -187,6 +188,7 @@ Every registered command, the Click callback that implements it (the Function), 
 | `upstream check-schemas` | `check_schemas_cmd` | `contentops.cli.commands.upstream` | `.github/workflows/kql-schemas-refresh.yml` |
 | `upstream check-templates` | `check_templates_cmd` | `contentops.cli.commands.upstream` | `.github/workflows/upstream-watchers.yml` |
 | `upstream pre-pr-refresh` | `pre_pr_refresh_cmd` | `contentops.cli.commands.upstream` | _(local-only)_ |
+| `version-bump` | `version_bump_cmd` | `contentops.cli.commands.version_bump` | _(local-only)_ |
 
 ## Asset taxonomy
 
@@ -300,10 +302,11 @@ Total: **8** asset kinds (detection-engineering taxonomy plus support assets).
 | `.github/workflows/tuning-impact-preview.yml` | Tuning impact preview |
 | `.github/workflows/upstream-watchers.yml` | Upstream catalog watchers |
 | `.github/workflows/validate.yml` | Validate detections |
+| `.github/workflows/version-bump.yml` | Version bump |
 
 ## Tests
 
-Unit: **222** files, **2776** test functions. Integration: **13** files, **19** test functions.
+Unit: **224** files, **2816** test functions. Integration: **13** files, **19** test functions.
 
 ### Unit tests (`tests/v2/`)
 
@@ -521,6 +524,8 @@ Unit: **222** files, **2776** test functions. Integration: **13** files, **19** 
 | `tests/v2/test_upstream_templates.py` | 1 |
 | `tests/v2/test_upstream_whatsnew.py` | 9 |
 | `tests/v2/test_url_path_safety.py` | 8 |
+| `tests/v2/test_version_bump.py` | 26 |
+| `tests/v2/test_version_bump_workflow.py` | 14 |
 | `tests/v2/test_watchlist_model.py` | 10 |
 | `tests/v2/test_workflow_hardening.py` | 33 |
 | `tests/v2/test_workflow_state_and_telemetry.py` | 6 |

@@ -101,6 +101,9 @@ jobs:
       - name: version-bump check
         env:
           BASE_REF: ${{ github.base_ref }}
+          # The version-bump bot (version-bump.yml) adds the bump on this
+          # repository's branches unless switched off; the message says so.
+          CONTENTOPS_VERSION_BUMP_BOT: ${{ github.event.pull_request.head.repo.full_name == github.repository && vars.CONTENTOPS_AUTO_VERSION_BUMP != 'false' }}
         run: |
           python scripts/check_version_bump.py "origin/$BASE_REF"
 

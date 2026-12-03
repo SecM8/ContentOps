@@ -1,0 +1,175 @@
+name: Version bump
+
+# Adds the new `version` to the detections a pull request changes, so
+# authors who do not run contentops never have to bump it by hand. Same
+# rules as the version check in validate.yml (contentops.version_bump):
+# a detection whose content changed and whose version did not gets X.Y.Z+1;
+# already bumped, cosmetic-only, new and deleted files are left alone, so
+# a pull request gets at most one bump commit. A detection the base branch
+# also changed since the pull request started is not bumped: the comment
+# asks the author to bring the base branch in first.
+#
+# - Branches of this repository only: a fork's branch cannot be pushed to.
+# - Switch it off with the repository variable
+#   CONTENTOPS_AUTO_VERSION_BUMP=false.
+# - Trust: `pull_request_target`, so this job's definition comes from the
+#   base branch and a pull request cannot change what runs with the write
+#   token. contentops is installed from the base branch and runs through
+#   scripts/version_bump_bot.py with `python -I` (no .env, no PR code on
+#   the path). The pull request's files are only read as data, and the
+#   pull request checkout keeps no credentials; the token is added for the
+#   push only.
+# - The commit is signed off (DCO) by github-actions[bot]. With the
+#   built-in token GitHub starts no workflow for that commit: its checks
+#   run on the author's next push, or when a reviewer closes and reopens
+#   the pull request. With AUTO_PR_TOKEN set they start at once (and the
+#   run that push starts waits for this one instead of cancelling it).
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened]
+    paths: ['detections/**']
+
+permissions: {}
+
+concurrency:
+  group: version-bump-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  bump:
+    name: version-bump
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository
+      && vars.CONTENTOPS_AUTO_VERSION_BUMP != 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Check out the tool (base branch)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: tool
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Install contentops (from the base branch)
+        run: pip install -r tool/requirements.txt && pip install ./tool
+
+      # Data only: nothing from this checkout is ever run (see the header).
+      # nosemgrep: yaml.github-actions.security.pull-request-target-code-checkout.pull-request-target-code-checkout
+      - name: Check out the pull request branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ github.head_ref }}
+          path: pr
+          fetch-depth: 0
+          persist-credentials: false
+          token: ${{ secrets.AUTO_PR_TOKEN || github.token }}
+
+      - name: Bump the changed detections
+        id: bump
+        working-directory: pr
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: >-
+          python -I "$GITHUB_WORKSPACE/tool/scripts/version_bump_bot.py"
+          --since "origin/$BASE_REF"
+          --report "$RUNNER_TEMP/version-bump.json"
+          --github-output "$GITHUB_OUTPUT"
+
+      - name: Commit and push the new versions
+        id: push
+        if: steps.bump.outputs.bumped != '0'
+        working-directory: pr
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+          COUNT: ${{ steps.bump.outputs.bumped }}
+          PUSH_TOKEN: ${{ secrets.AUTO_PR_TOKEN || github.token }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- detections
+          git commit --signoff --quiet -m "chore(version): bump the version of $COUNT changed detection(s)"
+          auth="$(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
+          echo "::add-mask::$auth"
+          if git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" \
+              push --quiet origin "HEAD:$HEAD_REF" 2> "$RUNNER_TEMP/push.err"; then
+            echo "pushed=true" >> "$GITHUB_OUTPUT"
+          elif grep -qE "non-fast-forward|fetch first" "$RUNNER_TEMP/push.err"; then
+            # The author pushed meanwhile; that push runs this again.
+            echo "::notice::The branch moved while the versions were bumped; the next run adds them."
+            echo "pushed=false" >> "$GITHUB_OUTPUT"
+          else
+            # Anything else (no write access, a repository rule) must show.
+            cat "$RUNNER_TEMP/push.err" >&2
+            echo "::error::Could not push the version bump to $HEAD_REF."
+            exit 1
+          fi
+
+      - name: Tell the author (one comment, updated in place)
+        if: >-
+          steps.push.outputs.pushed == 'true'
+          || steps.bump.outputs.by_hand != '0'
+          || steps.bump.outputs.update_branch != '0'
+          || steps.bump.outputs.linked != '0'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          BASE_REF: ${{ github.base_ref }}
+          PUSHED: ${{ steps.push.outputs.pushed }}
+          CHECKS_RERUN: ${{ secrets.AUTO_PR_TOKEN != '' }}
+        run: |
+          set -euo pipefail
+          report="$RUNNER_TEMP/version-bump.json"
+          body="$RUNNER_TEMP/version-bump-comment.md"
+          {
+            echo "<!-- contentops-version-bump -->"
+            if [ "${PUSHED:-}" = "true" ]; then
+              echo "I raised the version of the detection(s) you changed:"
+              echo
+              jq -r '.bumped[] | "- `\(.id)`: \(.from) → \(.to)"' "$report"
+              echo
+              echo "You don't need to do anything. If you push more changes: in VS Code click **Sync Changes**; on the command line run \`git pull\` first; in the GitHub web editor nothing changes for you."
+              if [ "$CHECKS_RERUN" = "true" ]; then
+                echo "The checks run again on this commit by themselves."
+              else
+                echo "The reviewer closes and reopens this pull request to run the checks on it."
+              fi
+            fi
+            if [ "$(jq '.update_branch | length' "$report")" != "0" ]; then
+              echo
+              echo "\`$BASE_REF\` also changed these detection(s) after you started, so I did not change their version yet:"
+              jq -r '.update_branch[] | "- `\(.id)` (it is at \(.target_version) there)"' "$report"
+              echo
+              echo "Please bring the latest \`$BASE_REF\` into your branch first; then I add the version. In VS Code: **Source Control** → **…** → **Branch** → **Merge…** → pick \`origin/$BASE_REF\`, then **Sync Changes**. On the command line: \`git pull origin $BASE_REF\`, then \`git push\`. Not sure? Ask the reviewer to do it."
+            fi
+            if [ "$(jq '.by_hand | length' "$report")" != "0" ]; then
+              echo
+              echo "Please set the new version by hand in these files (their version is not a plain X.Y.Z, such as 1.0.4):"
+              jq -r '.by_hand[] | "- `\(.path)` (version \(.version))"' "$report"
+            fi
+            if [ "$(jq '.linked | length' "$report")" != "0" ]; then
+              echo
+              echo "These are shortcuts (symbolic links) to another file, which contentops does not follow. Please put the file itself there:"
+              jq -r '.linked[] | "- `\(.path)`: \(.reason)"' "$report"
+            fi
+          } > "$body"
+          # The bot's own comment only: a person quoting it copies the marker
+          # too, and this token could overwrite their comment.
+          existing="$(gh api "repos/$REPO/issues/$PR_NUMBER/comments" --paginate \
+            --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- contentops-version-bump -->"))) | .id' \
+            | head -n 1)"
+          if [ -n "$existing" ]; then
+            gh api -X PATCH "repos/$REPO/issues/comments/$existing" -F "body=@$body" > /dev/null
+          else
+            gh api -X POST "repos/$REPO/issues/$PR_NUMBER/comments" -F "body=@$body" > /dev/null
+          fi

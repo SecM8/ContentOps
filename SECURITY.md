@@ -143,6 +143,19 @@ are on the PR branch. Branch protection (or rulesets) and CODEOWNERS only gate t
     label is applied.
   - `validate.yml` (the required PR gate) holds **no** Azure
     credentials.
+  - `version-bump.yml` holds no Azure credentials either, but a write
+    token (`contents` and `pull-requests`; `AUTO_PR_TOKEN` when set) to
+    push the version-bump commit to the PR branch. It runs on
+    `pull_request_target`, so its definition comes from the **base**
+    branch and a PR cannot change it, and it does not run the PR's code:
+    contentops is installed from the base branch and run
+    through `scripts/version_bump_bot.py` with `python -I` (no `.env`, no
+    PR files on the path), the PR's files are only read as data, and the
+    PR checkout keeps no credentials; the token is passed to the push
+    alone. A symbolic link under `detections/` is never followed, so a
+    PR cannot point the bot at a file outside its checkout; a changed
+    detection that is, or loads, a link fails the version check in
+    `validate.yml` instead of passing unchecked.
 - `tests/v2/test_workflow_hardening.py` fails CI if a PR-reachable job
   gains `id-token: write` without such a guard, or if a workflow expands
   `inputs.*` / `github.event.*` inside a `run:` script.

@@ -111,6 +111,7 @@ from contentops.cli.commands.test_runner import test_cmd
 from contentops.cli.commands.tuning import tuning_group
 from contentops.cli.commands.undeployed import undeployed_rules_cmd
 from contentops.cli.commands.upstream import upstream_group
+from contentops.cli.commands.version_bump import version_bump_cmd
 
 __all__ = [
     # Click commands / groups (the contract contentops/cli/__init__.py imports).
@@ -159,6 +160,7 @@ __all__ = [
     "undeployed_rules_cmd",
     "unlock_cmd",
     "upstream_group",
+    "version_bump_cmd",
     # Internal helpers re-exported for tests.
     "_NOISY_LOGGERS",
     "_VERBOSE_ONLY_LOGGERS",

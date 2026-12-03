@@ -15,9 +15,10 @@ from __future__ import annotations
 import re
 
 # The top-level ``version:`` key (no indentation), a plain ``X.Y.Z`` value,
-# optionally quoted, optionally followed by a comment.
+# optionally quoted, optionally followed by a comment. A Windows line end
+# (``\r\n``) is kept: with MULTILINE, ``$`` matches before the ``\n`` only.
 _VERSION_LINE_RE = re.compile(
-    r"^(version:[ \t]*)([\"']?)(\d+)\.(\d+)\.(\d+)\2([ \t]*(?:#.*)?)$",
+    r"^(version:[ \t]*)([\"']?)(\d+)\.(\d+)\.(\d+)\2([ \t]*(?:#[^\r\n]*)?\r?)$",
     re.MULTILINE,
 )
 
