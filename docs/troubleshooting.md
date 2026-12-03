@@ -356,8 +356,8 @@ envelope that loads it.
   version-bump bot (`version-bump.yml`) adds a commit with the next patch
   version and comments on the pull request. Before you push again, update
   your copy: in VS Code click **Sync Changes**; on the command line run
-  `git pull`. The checks on the bot's commit run on your next push, or
-  when the reviewer closes and reopens the pull request.
+  `git pull`. The checks on the bot's commit run when the reviewer clicks
+  **Approve workflows to run** on the pull request, or on your next push.
 - **Bot switched off** (`CONTENTOPS_AUTO_VERSION_BUMP=false`) **or a
   fork:** run `contentops version-bump` (or `python -m contentops
   version-bump`) and commit the result, or raise the last number of

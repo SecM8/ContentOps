@@ -60,8 +60,9 @@ from the commit history.
     for the author. On by default; the repository variable
     `CONTENTOPS_AUTO_VERSION_BUMP=false` turns it off. The tool comes from
     the base branch, so the pull request's own code never runs with the
-    write token. With the built-in token the bot's commit starts no
-    checks until the next push or a close and reopen; with
+    write token. With the built-in token GitHub holds the bot's
+    commit's checks until a reviewer clicks **Approve workflows to
+    run** on the pull request (or the author pushes again); with
     `AUTO_PR_TOKEN` they start at once. The bot runs the engine through
     `scripts/version_bump_bot.py` with `python -I` (never the CLI, which
     loads a `.env`), and the pull request checkout keeps no credentials.

@@ -20,10 +20,12 @@ name: Version bump
 #   pull request checkout keeps no credentials; the token is added for the
 #   push only.
 # - The commit is signed off (DCO) by github-actions[bot]. With the
-#   built-in token GitHub starts no workflow for that commit: its checks
-#   run on the author's next push, or when a reviewer closes and reopens
-#   the pull request. With AUTO_PR_TOKEN set they start at once (and the
-#   run that push starts waits for this one instead of cancelling it).
+#   built-in token GitHub holds that commit's workflow runs for approval:
+#   they run when a reviewer clicks "Approve workflows to run" on the pull
+#   request (closing and reopening it also works, but leaves the held runs
+#   behind as failed), or on the author's next push. With AUTO_PR_TOKEN set
+#   they start at once (and the run that push starts waits for this one
+#   instead of cancelling it).
 
 on:
   pull_request_target:
@@ -148,7 +150,7 @@ jobs:
               if [ "$CHECKS_RERUN" = "true" ]; then
                 echo "The checks run again on this commit by themselves."
               else
-                echo "The reviewer closes and reopens this pull request to run the checks on it."
+                echo "The reviewer clicks **Approve workflows to run** on this pull request to run the checks on it."
               fi
             fi
             if [ "$(jq '.update_branch | length' "$report")" != "0" ]; then

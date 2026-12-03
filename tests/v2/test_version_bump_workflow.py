@@ -165,5 +165,11 @@ def test_the_comment_asks_for_the_file_in_place_of_a_link() -> None:
     assert ".linked" in str(comment.get("run", ""))
 
 
-def test_the_comment_says_the_reviewer_closes_and_reopens() -> None:
-    assert "closes and reopens this pull request" in WORKFLOW.read_text(encoding="utf-8")
+def test_the_comment_names_the_button_that_runs_the_checks() -> None:
+    # Tested in a deployment: the bot's commit gets runs waiting for
+    # approval, and the pull request's merge box shows "Approve workflows to
+    # run"; one click runs them all on that commit. Closing and reopening
+    # also works, but leaves the waiting runs behind as failed.
+    comment = str(_step("Tell the author").get("run", ""))
+    assert "**Approve workflows to run**" in comment
+    assert "closes and reopens" not in comment
