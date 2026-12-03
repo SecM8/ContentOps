@@ -306,7 +306,7 @@ Total: **8** asset kinds (detection-engineering taxonomy plus support assets).
 
 ## Tests
 
-Unit: **224** files, **2820** test functions. Integration: **13** files, **19** test functions.
+Unit: **224** files, **2824** test functions. Integration: **13** files, **19** test functions.
 
 ### Unit tests (`tests/v2/`)
 
@@ -440,7 +440,7 @@ Unit: **224** files, **2820** test functions. Integration: **13** files, **19** 
 | `tests/v2/test_lint_custom_rules.py` | 53 |
 | `tests/v2/test_lint_graduated_strict.py` | 10 |
 | `tests/v2/test_lint_legacy_graph_keys.py` | 7 |
-| `tests/v2/test_lint_missing_query.py` | 5 |
+| `tests/v2/test_lint_missing_query.py` | 6 |
 | `tests/v2/test_lint_new_rules.py` | 23 |
 | `tests/v2/test_lint_payload002_slug_truncation.py` | 13 |
 | `tests/v2/test_lint_payload_defender.py` | 14 |
@@ -524,7 +524,7 @@ Unit: **224** files, **2820** test functions. Integration: **13** files, **19** 
 | `tests/v2/test_upstream_templates.py` | 1 |
 | `tests/v2/test_upstream_whatsnew.py` | 9 |
 | `tests/v2/test_url_path_safety.py` | 8 |
-| `tests/v2/test_version_bump.py` | 30 |
+| `tests/v2/test_version_bump.py` | 33 |
 | `tests/v2/test_version_bump_workflow.py` | 14 |
 | `tests/v2/test_watchlist_model.py` | 10 |
 | `tests/v2/test_workflow_hardening.py` | 33 |

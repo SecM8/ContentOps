@@ -218,13 +218,16 @@ def _query_required(loaded: LoadedAsset) -> bool:
     Sentinel analytic kinds whose model has no required ``query``
     (Fusion, MLBehaviorAnalytics, ThreatIntelligence,
     MicrosoftSecurityIncidentCreation) are exempt; an analytic without a
-    known ``kind`` is left to ``plan``, which reports the kind itself."""
+    known ``kind`` is left to ``plan``, which reports the kind itself. So
+    is a payload that is not a mapping (``payload:`` left empty, a list):
+    it has no kind to read."""
     asset = loaded.envelope.asset
     if asset not in _KQL_FIELD_BY_ASSET:
         return False
     if asset is Asset.SENTINEL_ANALYTIC:
         from contentops.models import _SENTINEL_KIND_TO_MODEL
-        kind = loaded.payload.get("kind")
+        payload = loaded.payload if isinstance(loaded.payload, dict) else {}
+        kind = payload.get("kind")
         model = _SENTINEL_KIND_TO_MODEL.get(kind) if isinstance(kind, str) else None
         if model is None:
             return False

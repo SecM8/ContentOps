@@ -97,3 +97,11 @@ def test_empty_string_is_still_reported_once(tmp_path: Path) -> None:
 def test_present_query_is_clean(tmp_path: Path) -> None:
     doc = _analytic("Scheduled", query="SecurityEvent\n| where TimeGenerated > ago(1h)\n")
     assert _kql003(tmp_path, doc) == []
+
+
+@pytest.mark.parametrize("payload", [None, [], "text", 42], ids=["null", "list", "text", "number"])
+def test_a_payload_that_is_not_a_mapping_does_not_stop_lint(tmp_path: Path, payload) -> None:
+    # `payload:` left empty while a rule is being written, or a list by
+    # mistake: lint reports the file like any other (its kind is unknown,
+    # so KQL003 is left to plan) instead of crashing on the whole run.
+    assert _kql003(tmp_path, {"asset": "sentinel_analytic", "payload": payload}) == []

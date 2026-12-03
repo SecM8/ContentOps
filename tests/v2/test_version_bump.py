@@ -339,6 +339,55 @@ def test_after_bringing_in_main_the_bump_follows_mains_version(
     assert cvb.main("main") == 0
 
 
+def _edit_and_bump_by_hand(root: Path) -> Path:
+    rule = root / _RULE_PATH
+    rule.write_bytes(_RULE.replace("take 1", "take 2").replace("version: 1.0.0", "version: 1.0.1")
+                     .encode("utf-8"))
+    _git(root, "commit", "-q", "-am", "edit and bump by hand")
+    return rule
+
+
+def test_a_rule_bumped_by_hand_that_main_also_changed_is_reported(tmp_path: Path) -> None:
+    # The author raised the version by hand to 1.0.1 while main gave the
+    # same rule another change at 1.0.1: after the merge two different
+    # contents would share one version, and no check would notice.
+    _repo(tmp_path, {_RULE_PATH: _RULE})
+    rule = _edit_and_bump_by_hand(tmp_path)
+    _main_changes_the_rule_meanwhile(tmp_path)
+    result = _bump("--json")
+    assert result.exit_code == 1, result.output
+    report = json.loads(result.output)
+    assert report["bumped"] == []
+    assert report["update_branch"] == [
+        {"path": _RULE_PATH, "id": "my-rule", "version": "1.0.1", "target_version": "1.0.1"},
+    ]
+    assert _version(rule) == "1.0.1"
+
+
+def test_a_rule_bumped_by_hand_gets_the_next_version_after_bringing_in_main(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _repo(tmp_path, {_RULE_PATH: _RULE})
+    rule = _edit_and_bump_by_hand(tmp_path)
+    _main_changes_the_rule_meanwhile(tmp_path)
+    _git(tmp_path, "merge", "-q", "--no-edit", "main")
+    result = _bump("--json")
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.output)["update_branch"] == []
+    assert _version(rule) == "1.0.2"
+    _git(tmp_path, "commit", "-q", "-am", "bump")
+    monkeypatch.chdir(tmp_path)
+    assert cvb.main("main") == 0
+
+
+def test_a_rule_bumped_by_hand_is_not_reported_when_main_left_it_alone(tmp_path: Path) -> None:
+    _repo(tmp_path, {_RULE_PATH: _RULE})
+    _edit_and_bump_by_hand(tmp_path)
+    result = _bump("--json")
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.output)["update_branch"] == []
+
+
 def test_a_rule_main_renamed_and_changed_meanwhile_is_reported_not_bumped(tmp_path: Path) -> None:
     # Main moved the rule to a new name and raised it to 1.0.1. Looked up by
     # its old name only, the rule would seem untouched there and get 1.0.1

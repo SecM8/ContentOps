@@ -367,7 +367,9 @@ envelope that loads it.
 - **The base branch changed the same detection after you started** (for
   example it is at `1.0.1` there): the bot leaves it alone and says so in
   its comment, because the version it would give could equal the base
-  branch's. Bring the latest base branch into yours (VS Code: **Source
+  branch's. The same goes when you raised the version by hand: yours and
+  the base branch's could be the same number for different content.
+  Bring the latest base branch into yours (VS Code: **Source
   Control** → **…** → **Branch** → **Merge…** → `origin/main`; command line:
   `git pull origin main`), push, and the bot adds the next version.
 - **No commit or comment from the bot after a few minutes:** open its run

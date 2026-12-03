@@ -76,8 +76,10 @@ from the commit history.
   - A detection the base branch also changed since the pull request
     started is not bumped: bumping from the branch's start could land on
     the base branch's version (also when the base branch renamed it).
-    The comment asks the author to bring the base branch in first; the
-    next run then bumps it.
+    The same goes for a detection the author already bumped by hand: two
+    different contents could otherwise share one version after the
+    merge. The comment asks the author to bring the base branch in
+    first; the next run then bumps it.
   - The version check in `validate.yml` tells the author the bot adds the
     bump. `bump_patch_in_text` now keeps Windows line endings (it skipped
     a `version:` line ending in `\r\n`), and the check reads git output as
@@ -520,7 +522,10 @@ from the commit history.
   field that was absent or `null` skipped every KQL rule: lint passed
   and only `plan` rejected the file with a schema error. Sentinel
   analytic kinds that carry no query (Fusion, MLBehaviorAnalytics,
-  ThreatIntelligence, MicrosoftSecurityIncidentCreation) are exempt.
+  ThreatIntelligence, MicrosoftSecurityIncidentCreation) are exempt. A
+  Sentinel analytic whose `payload` is not a mapping (`payload:` left
+  empty, a list) no longer stops the whole lint run: its kind is
+  unknown, so it is left to `plan`, as before this check.
 - **Defender payload model follows the current Graph schema.** Graph
   deprecates `alertTemplate.impactedAssets` in favour of `entityMappings`
   and `schedule.period` in favour of `frequency`; the v1.0 resource types

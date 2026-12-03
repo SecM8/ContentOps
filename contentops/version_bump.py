@@ -387,7 +387,9 @@ def split_behind_target(
 
     ``base`` is where this branch started (default: its merge base with
     ``target``). A detection ``target`` renamed since then is looked up
-    under its new name there."""
+    under its new name there. "Changed" means its version on ``target``
+    differs from its version at ``base``, so an item already bumped on
+    this branch is compared the same way."""
     top = repo_root(repo=repo)
     if base is None:
         base = merge_base(target, repo=top)
@@ -396,11 +398,40 @@ def split_behind_target(
     behind: list[BehindTarget] = []
     for item in items:
         target_version = _version_at(top, target, moved.get(item.base_path, item.base_path))
-        if target_version is not None and target_version != item.version:
+        base_version = _version_at(top, base, item.base_path) or item.version
+        if target_version is not None and target_version != base_version:
             behind.append(BehindTarget(item.path, item.rule_id, item.version, target_version))
         else:
             safe.append(item)
     return safe, behind
+
+
+def _already_bumped(top: Path, base: str, skip: set[str]) -> list[NeededBump]:
+    """Changed envelopes whose version already differs from ``base`` (raised
+    by hand or by an earlier run). They need no bump, but the target branch
+    can have changed them too: the same version could then mean two
+    different contents after the merge."""
+    found: list[NeededBump] = []
+    for path, base_path in _changed_files(top, base, committed=False):
+        if path in skip or _is_link(top, path):
+            continue
+        head_text = _read(top, path)
+        base_text = _show(top, base, base_path)
+        head_doc = parse_doc(head_text) if head_text is not None else None
+        base_doc = parse_doc(base_text) if base_text is not None else None
+        if head_doc is None or base_doc is None:
+            continue  # new, deleted or not parseable
+        head_v, base_v = head_doc.get("version"), base_doc.get("version")
+        if head_v is None or base_v is None or str(head_v) == str(base_v):
+            continue
+        found.append(NeededBump(
+            path=path,
+            base_path=base_path,
+            version=str(head_v),
+            reason="already has a new version",
+            rule_id=str(head_doc.get("id") or PurePosixPath(path).stem),
+        ))
+    return found
 
 
 def run_bump(target: str, *, check: bool = False, repo: Path | None = None) -> BumpReport:
@@ -416,6 +447,12 @@ def run_bump(target: str, *, check: bool = False, repo: Path | None = None) -> B
     safe, behind = split_behind_target(
         [n for n in needed if not n.linked], target, base=base, repo=top,
     )
+    # A detection already bumped here (by hand) that the target branch also
+    # changed: bring the target in first, then it gets the next version.
+    _, bumped_behind = split_behind_target(
+        _already_bumped(top, base, {n.path for n in needed}), target, base=base, repo=top,
+    )
+    behind.extend(bumped_behind)
     if check:
         pending = [BumpResult(n.path, n.rule_id, n.version, None) for n in safe]
         return BumpReport(target, pending, [], behind, linked)
