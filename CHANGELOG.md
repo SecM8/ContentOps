@@ -67,7 +67,12 @@ from the commit history.
     loads a `.env`), and the pull request checkout keeps no credentials.
     A symbolic link is never followed: a changed detection that is, or
     loads, one fails the version check, and the bot asks for the file
-    itself instead of reading or rewriting what the link points to.
+    itself instead of reading or rewriting what the link points to. File
+    names, rule ids and versions from the pull request are logged on one
+    line each by the bot, the version check and `contentops
+    version-bump`, so they never act as a workflow command (`--json`
+    writes `::` and `##[` as JSON escapes; the decoded report is the
+    same).
   - A detection the base branch also changed since the pull request
     started is not bumped: bumping from the branch's start could land on
     the base branch's version (also when the base branch renamed it).

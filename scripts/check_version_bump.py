@@ -37,6 +37,7 @@ _REPO_ROOT = str(Path(__file__).resolve().parents[1])
 if _REPO_ROOT not in sys.path:
     sys.path.append(_REPO_ROOT)
 
+from contentops.lint.summary import one_line  # noqa: E402
 from contentops.utils.git_diff import GitDiffError  # noqa: E402
 from contentops.version_bump import (  # noqa: E402
     DETECTIONS_ROOT,
@@ -82,12 +83,14 @@ def main(base_ref: str) -> int:
     try:
         needed = find_needed_bumps(base_ref, committed=True)
     except GitDiffError as exc:
-        print(f"git diff failed: {exc}", file=sys.stderr)
+        print(f"git diff failed: {one_line(str(exc))}", file=sys.stderr)
         return 2
     if needed:
         print("Version-bump check failed:", file=sys.stderr)
         for item in needed:
-            print(f"  - {item.path}: {item.reason}", file=sys.stderr)
+            # File names and reasons come from the pull request: one line,
+            # never read as a workflow command.
+            print(f"  - {one_line(item.path)}: {one_line(item.reason)}", file=sys.stderr)
         print(_how_to_fix(needed), file=sys.stderr)
         return 1
     return 0

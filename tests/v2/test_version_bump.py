@@ -530,3 +530,75 @@ def test_a_file_with_two_version_keys_is_left_for_a_human(tmp_path: Path) -> Non
     assert report["bumped"] == []
     assert [b["path"] for b in report["by_hand"]] == [_RULE_PATH]
     assert rule.read_bytes() == before
+
+
+# ---------------------------------------------------------------------------
+# Log safety: a file name or rule id from the pull request is data
+# ---------------------------------------------------------------------------
+
+_EVIL = "x\n::warning::injected"
+
+
+def _evil_report():
+    from contentops.version_bump import BehindTarget, BumpReport, BumpResult, NeededBump
+    return BumpReport(
+        target="main",
+        bumped=[BumpResult(f"detections/a{_EVIL}.yml", f"id{_EVIL}", "1.0.0", "1.0.1")],
+        by_hand=[BumpResult(f"detections/b{_EVIL}.yml", f"id{_EVIL}", f"1.0{_EVIL}", None)],
+        update_branch=[BehindTarget(f"detections/c{_EVIL}.yml", f"id{_EVIL}", "1.0.0", f"1.0.1{_EVIL}")],
+        linked=[NeededBump(f"detections/d{_EVIL}.yml", "d.yml", "", f"loads {_EVIL}", f"id{_EVIL}", linked=True)],
+    )
+
+
+def test_the_bot_prints_no_workflow_command(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    # The bot's run holds a write token: a file named "x\n::warning::..."
+    # must not become a workflow command in its log.
+    bot = _load_bot()
+    monkeypatch.setattr(bot, "run_bump", lambda since: _evil_report())
+    out = tmp_path.parent / "evil-outputs.txt"
+    assert bot.main(["--since", "main", "--report", str(tmp_path.parent / "evil.json"),
+                     "--github-output", str(out)]) == 0
+    printed = capsys.readouterr()
+    assert "::" not in printed.out + printed.err
+    assert "injected" in printed.out  # still shown, as text
+
+
+def test_the_ci_check_prints_no_workflow_command(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    from contentops.version_bump import NeededBump
+    monkeypatch.setattr(cvb, "find_needed_bumps", lambda base, committed: [
+        NeededBump(f"detections/a{_EVIL}.yml", "a.yml", "1.0.0", f"version unchanged{_EVIL}", "a"),
+    ])
+    assert cvb.main("main") == 1
+    err = capsys.readouterr().err
+    assert "::" not in err
+    assert "injected" in err
+
+
+def test_the_cli_prints_no_workflow_command(monkeypatch: pytest.MonkeyPatch) -> None:
+    import contentops.version_bump as engine
+    monkeypatch.setattr(engine, "run_bump", lambda ref, check=False: _evil_report())
+    result = _bump()
+    assert "::" not in result.output
+    assert "injected" in result.output
+
+
+def test_the_cli_json_prints_no_workflow_command(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The runner reads a legacy "##[warning]" anywhere in a line, also inside
+    # a JSON string; JSON's own escaping does not stop it. The markers are
+    # written as JSON unicode escapes, so the decoded report is unchanged.
+    import contentops.version_bump as engine
+    from contentops.version_bump import BumpReport, BumpResult
+    report = BumpReport(
+        target="main",
+        bumped=[BumpResult("detections/a##[warning]x.yml", "id::y", "1.0.0", "1.0.1")],
+        by_hand=[], update_branch=[],
+    )
+    monkeypatch.setattr(engine, "run_bump", lambda ref, check=False: report)
+    result = _bump("--json")
+    assert "##[" not in result.output
+    assert "::" not in result.output
+    assert json.loads(result.output) == report.to_json()

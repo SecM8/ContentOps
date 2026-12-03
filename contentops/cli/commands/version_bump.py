@@ -64,27 +64,37 @@ def version_bump_cmd(since: str | None, check: bool, as_json: bool) -> None:
         ) from exc
 
     if as_json:
-        click.echo(json.dumps(report.to_json(), indent=1))
+        # File names and ids come from the branch. The runner reads a legacy
+        # "##[warning]" anywhere in a line, inside a JSON string too: write
+        # the markers as JSON unicode escapes (they only occur in strings),
+        # so the decoded report stays the same.
+        text = json.dumps(report.to_json(), indent=1)
+        click.echo(text.replace("##[", "\\u0023#[").replace("::", ":\\u003a"))
     else:
+        from contentops.lint.summary import one_line
+
+        def say(text: str) -> None:
+            # File names and versions come from the branch: one line each,
+            # never read as a workflow command when this runs in CI.
+            click.echo(one_line(text))
+
         for r in report.bumped:
             if r.new is None:
-                click.echo(f"{r.path}: needs a new version (now {r.old})")
+                say(f"{r.path}: needs a new version (now {r.old})")
             else:
-                click.echo(f"{r.path}: {r.old} -> {r.new}")
+                say(f"{r.path}: {r.old} -> {r.new}")
         for r in report.by_hand:
-            click.echo(
-                f"{r.path}: version {r.old!r} is not a plain X.Y.Z; set the new version by hand."
-            )
+            say(f"{r.path}: version {r.old!r} is not a plain X.Y.Z; set the new version by hand.")
         for b in report.update_branch:
-            click.echo(
+            say(
                 f"{b.path}: {ref} changed this detection since this branch started "
                 f"(it is at {b.target_version} there). Bring the latest {ref} into this "
                 "branch first, then run this again."
             )
         for n in report.linked:
-            click.echo(f"{n.path}: {n.reason}")
+            say(f"{n.path}: {n.reason}")
         if not (report.bumped or report.by_hand or report.update_branch or report.linked):
-            click.echo("Every changed detection already has a new version.")
+            say("Every changed detection already has a new version.")
     left_over = (
         report.by_hand or report.update_branch or report.linked or (check and report.bumped)
     )
