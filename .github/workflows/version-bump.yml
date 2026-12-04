@@ -50,10 +50,13 @@ jobs:
       contents: write
       pull-requests: write
     steps:
+      # github.sha is the base branch's latest commit, the one this workflow
+      # definition comes from. The event's pull_request.base.sha can be
+      # older (a pull request opened before the bot existed has no bot in it).
       - name: Check out the tool (base branch)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
-          ref: ${{ github.event.pull_request.base.sha }}
+          ref: ${{ github.sha }}
           path: tool
           persist-credentials: false
 

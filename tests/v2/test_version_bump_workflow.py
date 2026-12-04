@@ -63,11 +63,17 @@ def test_it_asks_only_for_the_permissions_it_needs() -> None:
 
 
 def test_the_tool_comes_from_the_base_branch_not_the_pull_request() -> None:
+    # For pull_request_target, github.sha is the latest commit of the base
+    # branch: the commit this workflow definition itself comes from. The
+    # event's pull_request.base.sha is not: seen in a deployment, a pull
+    # request opened before the bot existed carried a base.sha from before
+    # the bot, so the tool checkout had no scripts/version_bump_bot.py.
     steps = _job()["steps"]
     checkouts = [s for s in steps if str(s.get("uses", "")).startswith("actions/checkout@")]
-    tool = [s for s in checkouts if "pull_request.base.sha" in str(s.get("with", {}).get("ref", ""))]
+    tool = [s for s in checkouts if str(s.get("with", {}).get("ref", "")).strip() == "${{ github.sha }}"]
     pr = [s for s in checkouts if "github.head_ref" in str(s.get("with", {}).get("ref", ""))]
     assert tool and pr, checkouts
+    assert "${{ github.event.pull_request.base.sha }}" not in WORKFLOW.read_text(encoding="utf-8")
     tool_path = tool[0]["with"]["path"]
     installs = [s["run"] for s in steps if "pip install" in str(s.get("run", ""))]
     assert installs and all(tool_path in run for run in installs), installs

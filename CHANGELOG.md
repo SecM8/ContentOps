@@ -76,7 +76,11 @@ from the commit history.
     same). The bot's push only goes through while the branch is still at
     the tip it read (`--force-with-lease`): a reset the author
     force-pushed meanwhile is never undone, and a new push from the
-    author simply runs the bot again.
+    author simply runs the bot again. The tool is checked out at
+    `github.sha` (the base branch's latest commit, where the workflow
+    itself comes from), not the event's `pull_request.base.sha`: on a
+    pull request opened before the bot existed that was an older commit
+    without the bot, and the run failed.
   - A detection the base branch also changed since the pull request
     started is not bumped: bumping from the branch's start could land on
     the base branch's version (also when the base branch renamed it).
