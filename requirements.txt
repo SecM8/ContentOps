@@ -13,7 +13,7 @@
 #      so neither ecosystem's tooling needs to fall back.
 # See CONTRIBUTING.md for the policy.
 azure-identity==1.27.0
-httpx==0.28.1
+httpx==0.29.0
 pydantic==2.14.4
 pyyaml==6.0.4
 click==8.5.1
