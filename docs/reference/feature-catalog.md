@@ -298,6 +298,7 @@ Payload rule in [`contentops/lint/payload.py`](../../contentops/lint/payload.py)
 | PAYLOAD010 | warning  | `sentinel_playbook`: a connection uses a connector outside the known managed-identity table (may need interactive consent after deploy). |
 | PAYLOAD012 | warning  | `sentinel_playbook`: uses the `azuresentinel` connector but declares no `roleAssignments` for its managed identity. |
 | PAYLOAD014 | error    | `sentinel_automation_rule`: a `ModifyProperties` close action with **no** conditions would auto-close every incident (also refused by the handler); warning when the close rule is not scoped to analytics / custom-detection rules. |
+| PAYLOAD016 | error    | `defender_custom_detection` only: an `entityMappings` entry (any collection: `processes`, `files`, `hosts`, …) whose columns are all empty. Graph refuses it on write with 400 "Entity mapping for 'Process' is invalid. Set non-empty column values …", but can return it on read, so an imported rule may carry it. Checked only when `entityMappings` is the property a deploy sends. Remove the entry (it maps nothing) or name a query column. |
 
 Snippet-substitution rules in [`contentops/lint/snippets.py`](../../contentops/lint/snippets.py) (Phase 4 -- workspace-aware KQL snippet substitution):
 

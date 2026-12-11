@@ -63,6 +63,7 @@ FIX_HINTS: dict[str, str] = {
     "PAYLOAD012": "Declare roleAssignments for the playbook's managed identity.",
     "PAYLOAD014": "Add conditions to the close rule, or scope it to specific analytics.",
     "PAYLOAD015": "Move the value to the current Graph property and drop the deprecated key.",
+    "PAYLOAD016": "Remove the entity-mapping entry that names no column, or point it at a query column.",
 }
 
 START_HERE_LIMIT = 10

@@ -249,6 +249,7 @@ Total: **8** asset kinds (detection-engineering taxonomy plus support assets).
 | `PAYLOAD012` | warning | `contentops.lint.support_assets` |
 | `PAYLOAD014` | error | `contentops.lint.support_assets` |
 | `PAYLOAD015` | warning | `contentops.lint.payload` |
+| `PAYLOAD016` | error | `contentops.lint.payload` |
 
 ## Handlers
 
@@ -306,7 +307,7 @@ Total: **8** asset kinds (detection-engineering taxonomy plus support assets).
 
 ## Tests
 
-Unit: **224** files, **2825** test functions. Integration: **13** files, **19** test functions.
+Unit: **225** files, **2832** test functions. Integration: **13** files, **19** test functions.
 
 ### Unit tests (`tests/v2/`)
 
@@ -438,6 +439,7 @@ Unit: **224** files, **2825** test functions. Integration: **13** files, **19** 
 | `tests/v2/test_lint_builtin_overrides.py` | 6 |
 | `tests/v2/test_lint_coverage.py` | 8 |
 | `tests/v2/test_lint_custom_rules.py` | 53 |
+| `tests/v2/test_lint_empty_entity_mapping.py` | 7 |
 | `tests/v2/test_lint_graduated_strict.py` | 10 |
 | `tests/v2/test_lint_legacy_graph_keys.py` | 7 |
 | `tests/v2/test_lint_missing_query.py` | 6 |

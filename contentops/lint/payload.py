@@ -335,6 +335,54 @@ def _check_unprojected_entity_columns(
     return findings
 
 
+def _check_empty_entity_mappings(
+    payload: dict[str, Any], *, asset: Asset,
+) -> list[LintFinding]:
+    """PAYLOAD016 — an ``entityMappings`` entry names no query column.
+
+    Graph refuses such an entry on write (400 "Entity mapping for
+    'Process' is invalid. Set non-empty column values for all fields in
+    at least one of these combinations: ..."), but it can return one on
+    read, so a rule imported from the tenant may carry it and fail its
+    first deploy. An empty entry maps nothing, so removing it never
+    changes an alert. Only checked when ``entityMappings`` is the
+    property a deploy sends (``rule_shape``); otherwise the deploy drops
+    it and Graph never sees the entry. An OData annotation such as
+    ``@odata.type`` names a type, not a column.
+    """
+    if asset is not Asset.DEFENDER_CUSTOM_DETECTION or not isinstance(payload, dict):
+        return []
+    if source_of(payload, "entities") != "new":
+        return []
+    detection_action = payload.get("detectionAction")
+    alert = detection_action.get("alertTemplate") if isinstance(detection_action, dict) else None
+    mappings = alert.get("entityMappings") if isinstance(alert, dict) else None
+    if not isinstance(mappings, dict):
+        return []
+    findings: list[LintFinding] = []
+    for collection, entries in mappings.items():
+        if not isinstance(entries, list):
+            continue
+        for index, entry in enumerate(entries):
+            if not isinstance(entry, dict):
+                continue
+            named = any(
+                isinstance(value, str) and value.strip()
+                for name, value in entry.items()
+                if not str(name).startswith("@")
+            )
+            if not named:
+                findings.append(LintFinding(
+                    "PAYLOAD016", "error",
+                    f"`entityMappings.{collection}[{index}]` names no query column. "
+                    f"Graph refuses the rule on deploy (400 \"Entity mapping ... is "
+                    f"invalid. Set non-empty column values ...\"). Remove the entry "
+                    f"(an empty entry maps nothing, so the alert does not change), or "
+                    f"set at least one of its columns to a column the query returns.",
+                ))
+    return findings
+
+
 def _check_legacy_graph_keys(
     payload: dict[str, Any], *, asset: Asset,
 ) -> list[LintFinding]:
@@ -395,6 +443,7 @@ def lint_payload(
     findings.extend(_check_null_recommended_actions(payload, asset=asset))
     findings.extend(_check_fileprofile_output_filter(payload, asset=asset))
     findings.extend(_check_unprojected_entity_columns(payload, asset=asset))
+    findings.extend(_check_empty_entity_mappings(payload, asset=asset))
     findings.extend(_check_legacy_graph_keys(payload, asset=asset))
     return findings
 

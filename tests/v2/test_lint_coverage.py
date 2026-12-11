@@ -229,6 +229,7 @@ _EXPECTED_SEVERITIES: dict[str, str] = {
     "PAYLOAD005": "warning", # FileProfile output column filtered w/o column_ifexists
     "PAYLOAD006": "warning", # entity column not re-projected after FileProfile
     "PAYLOAD015": "warning", # deprecated Graph property on a Defender rule
+    "PAYLOAD016": "error",   # entityMappings entry that names no column
     # Support-asset rules in contentops/lint/support_assets.py
     "PAYLOAD007": "error",   # dangling playbook: / analytic: reference
     "PAYLOAD008": "warning", # automation rule already expired
@@ -334,6 +335,14 @@ def _all_emitted_severities() -> dict[str, set[str]]:
     # PAYLOAD015 -- deprecated Graph property on a Defender rule
     _record(lint_payload(
         {"schedule": {"period": "1H", "frequency": "PT1H"}},
+        asset=Asset.DEFENDER_CUSTOM_DETECTION,
+    ))
+
+    # PAYLOAD016 -- entityMappings entry that names no query column
+    _record(lint_payload(
+        {"detectionAction": {"alertTemplate": {"entityMappings": {
+            "hosts": [{"deviceIdColumn": "DeviceId"}],
+            "processes": [{"sha1Column": "", "sha256Column": ""}]}}}},
         asset=Asset.DEFENDER_CUSTOM_DETECTION,
     ))
 
