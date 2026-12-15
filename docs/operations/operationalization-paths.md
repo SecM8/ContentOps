@@ -12,13 +12,15 @@
 
 ## What "operationalized" means here
 
-The pipeline is operational when all five feedback loops below close
-without a human remembering to run them:
+The pipeline is operational when all five feedback loops below have
+defined owners and triggers. In automatic mode they close without a
+human remembering to run them; manual-only deployment adds an explicit
+operator release step:
 
 | Loop | What closes it |
 |---|---|
 | **Author → gate** | PR checks: envelope validate + strict KQL lint + plan + version bump ([`validate.yml`](../../.github/workflows/validate.yml)), unit suite + CLI smoke + catalog drift ([`ci.yml`](../../.github/workflows/ci.yml)), DCO, SAST, secret scan, spelling |
-| **Merge → deploy** | [`deploy.yml`](../../.github/workflows/deploy.yml) applies changed content to the prod workspace(s) via OIDC, verifies post-apply hashes, writes the audit record |
+| **Approved content → deploy** | [`deploy.yml`](../../.github/workflows/deploy.yml) applies content to the prod workspace(s) via OIDC, verifies post-apply hashes, writes the audit record; eligible merges trigger it in automatic mode, explicit dispatch in [manual-only mode](#manual-only-production-deployment) |
 | **Tenant → git** | Daily [`drift.yml`](../../.github/workflows/drift.yml) compares portal ↔ git and opens a PR on divergence; weekly [`collect.yml`](../../.github/workflows/collect.yml) full snapshot |
 | **Telemetry → tuning** | Daily [`alerts-report.yml`](../../.github/workflows/alerts-report.yml) syncs alerts into the PII-free ledger, computes FP-rate / MTTR / silent-rule health, recommends TUNE / CLASSIFY / SILENT per detection |
 | **Trust, then verify** | Weekly [`audit-verify.yml`](../../.github/workflows/audit-verify.yml) (hash-chain integrity) + [`conformance.yml`](../../.github/workflows/conformance.yml) (L1–L7 wiring) + daily [`status-refresh.yml`](../../.github/workflows/status-refresh.yml) (status pages) |
@@ -73,9 +75,11 @@ Git is the source of truth and CI is the only writer to production.
 Analysts can ship rules without any Azure access at all (the
 **Author-only** persona in the
 [quickstart personas table](../quickstart.md#three-adopter-personas--pick-yours)):
-PRs run the read-only gates, merge to `main` deploys via OIDC
-federated credentials, and the cron workflows watch the tenant from
-then on.
+PRs run the read-only gates; in the default automatic mode, eligible
+merges to `main` deploy via OIDC federated credentials. Alternatively,
+[manual-only deployment](#manual-only-production-deployment) separates
+merge from release while keeping CI as the only production writer.
+The cron workflows watch the tenant from then on.
 
 Setup sequence, in order:
 
@@ -117,11 +121,92 @@ only writer to prod.
   first live exercise at prod deploy time. Budget review attention
   accordingly.
 
+### Manual-only production deployment
+
+Use this option with Path B or C when merges should validate, review,
+and store detection changes, but only an explicit operator trigger
+should initiate production deployment. CI can remain the only production
+writer; workstation production apply is not required.
+
+**The current [`deploy.yml`](../../.github/workflows/deploy.yml) has both
+`push` and `workflow_dispatch` triggers. These documentation edits do not
+disable automatic deployment.** Until you change the configuration in
+your deployment fork, ordinary eligible detection merges to `main` still
+automatically deploy (subject to the workflow's existing gate).
+
+In your deployment fork, remove only `on.push`, update the obsolete
+"manual escape hatch" comment, and retain `workflow_dispatch` with **all
+its existing inputs unchanged** (`changed_since`, `dry_run`, `workspace`):
+
+```diff
+ on:
+-  push:
+-    branches: [main]
+-    paths: ['detections/**']
+-  # Manual escape hatch for retrying after a transient failure or
+-  # deploying a hotfix without a merge. Same `--role prod` semantics.
++  # Production deployments are explicitly triggered by an operator.
++  # Merging detection changes does not deploy them.
+   workflow_dispatch:
+     inputs:
+```
+
+Keep the workflow **enabled** so **Run workflow** remains available.
+Merge this configuration to the default branch and verify that `on.push`
+is absent and `workflow_dispatch` plus its inputs remain. Subsequent
+eligible detection merges should not start `deploy.yml`; explicitly
+dispatch a dry run to verify the manual path.
+
+This is different from keeping `push` and adding required reviewers to
+the `production` environment: that still automatically initiates a
+deployment on merge, then waits for approval. Reviewer gates can also be
+retained for manually initiated runs.
+
+The resulting flow is **edit → PR checks → review → merge → explicit
+production dispatch**. This change controls only initiation of
+`deploy.yml`: it does not disable PR-time integration deployments or
+block other write workflows. Review those workflows and their identities,
+permissions, and triggers separately if you need broader write controls.
+
+#### Run a manual production deployment
+
+1. Open **GitHub Actions → Deploy to production → Run workflow**.
+   Choose `main` (recommended) or your approved production ref. Record
+   the commit SHA being previewed.
+2. Set the existing inputs deliberately:
+   - **`changed_since`**: supply an explicit **full commit SHA** for a
+     suitable production baseline, normally the last successfully deployed
+     commit for the intended scope. Include all pending changes across
+     multiple merges; do not simply use `HEAD~1`. Track this baseline
+     operationally—dispatch does not select or track it automatically.
+     **Empty means full apply**, potentially touching every detection,
+     not "no changes" or state-derived change selection.
+   - **`dry_run`**: explicitly set **`true`** for the preview (no API
+     writes). Its default is **`false`**, so leaving it unchecked deploys.
+   - **`workspace`**: empty targets **all prod workspaces**; an explicit
+     value selects a Sentinel workspace by its configured name. Verify
+     it is the intended production workspace. This does not create a
+     separate Defender tenant or sandbox: Defender is tenant-scoped
+     ([workspace targeting](multi-workspace.md)).
+3. Run the preview and review the `apply-report-<run_id>` artifact
+   (`apply-report.json`) for the intended changes and scope. Dispatch
+   offers no single-detection selector; its inputs are only the three
+   listed above.
+4. Dispatch again with **`dry_run=false`**, against the **same reviewed
+   commit/ref**, keeping `changed_since` and `workspace` unchanged.
+   Confirm the ref still resolves to the reviewed commit; **if `main`
+   (or another chosen ref) moves, preview again** before deploying.
+5. Review the apply report and post-deploy smoke summary, including
+   per-rule failures even if the run is green. Record the deployed commit
+   and scope for the next baseline only after checking the outcome;
+   reconcile partial failures before advancing it.
+
 ### Side-by-side
 
 | | Path A — local | Path B — GitOps | Path C — hybrid |
 |---|---|---|---|
 | Azure writes from | workstation | CI only | CI (prod) + workstation (integration) |
+| Production initiation | not suited to prod | automatic on eligible merge (default), or manual dispatch | same as B; PR-time integration stays separate |
 | Analyst needs Azure auth | yes | **no** (Author-only) | optional (Local-test) |
 | Audit chain custody | laptop | CI + git | CI + git |
 | Drift / alert-health / conformance crons | manual | automated | automated |
@@ -189,7 +274,7 @@ buys you nothing. Workflow triggers + permissions:
 |---|---|---|
 | **0 — Evaluate** (Path A) | Confidence the tool works against your tenant | Nothing in CI. Locally: `contentops doctor`, `new`, `lint --strict`, `plan`, `apply --dry-run` |
 | **1 — Gate authoring** | Every PR validated; no Azure secrets needed yet (Azure-dependent steps degrade gracefully) | `validate.yml`, `ci.yml`, `dco.yml`, `sast.yml`, `secret-scan.yml`, `spelling.yml`, `coverage.yml` + branch protection ([checklist](github-actions-setup.md#5-branch-protection-on-main)) |
-| **2 — Deploy from main** | Merge = deploy; audit chain in CI custody | `deploy.yml`, `production-promotion-check.yml`; Path C adds `integration-deploy.yml` |
+| **2 — Deploy from main** | Automatic mode: eligible merge = deploy; [manual-only mode](#manual-only-production-deployment): merge, then explicit dispatch; audit chain in CI custody | `deploy.yml` (configure initiation before enabling), `production-promotion-check.yml`; Path C adds `integration-deploy.yml` |
 | **3 — Operate** | The tenant is watched while you sleep | `drift.yml`, `collect.yml`, `audit-verify.yml`, `conformance.yml`, `status-refresh.yml`, `alerts-report.yml`, `silent-rules.yml`, `report.yml`, `portfolio.yml`, `references-check.yml` |
 | **4 — Optimize & watch upstream** | Lint schemas, ATT&CK matrix, and Microsoft catalogs stay fresh; tuning PRs carry blast-radius data | `kql-schemas-refresh.yml`, `attack-matrix-refresh.yml`, `upstream-watchers.yml`, `tuning-impact-preview.yml`, `defender-graph-probe.yml`, `e2e-capability-tests.yml` |
 | **Break-glass** (wire at Stage 2, hope never) | Reviewer-gated undo, rapid silence, recovery | `emergency-disable.yml`, `rollback.yml`, `retry-failed.yml`, `lock-unlock.yml`, `prune.yml` (leave `purgeAllowed: false` until the day you need it) |

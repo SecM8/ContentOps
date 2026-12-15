@@ -307,7 +307,7 @@ Total: **8** asset kinds (detection-engineering taxonomy plus support assets).
 
 ## Tests
 
-Unit: **225** files, **2832** test functions. Integration: **13** files, **19** test functions.
+Unit: **225** files, **2833** test functions. Integration: **13** files, **19** test functions.
 
 ### Unit tests (`tests/v2/`)
 
@@ -477,7 +477,7 @@ Unit: **225** files, **2832** test functions. Integration: **13** files, **19** 
 | `tests/v2/test_pr_l_chunks.py` | 12 |
 | `tests/v2/test_precommit_config.py` | 2 |
 | `tests/v2/test_product_filter_enum.py` | 3 |
-| `tests/v2/test_production_promotion_detector.py` | 11 |
+| `tests/v2/test_production_promotion_detector.py` | 12 |
 | `tests/v2/test_production_promotion_gate_workflow.py` | 3 |
 | `tests/v2/test_prune.py` | 26 |
 | `tests/v2/test_refresh_attack_matrix.py` | 3 |

@@ -12,8 +12,10 @@ Defender XDR. Single tenant. Git is the source of truth.
 
 - Analysts author detection rules as YAML under `detections/`.
 - Pull requests run `validate` + `lint` + `plan` (no Azure auth).
-- Merge to `main` runs `apply` against the production tenant
-  (deploy.yml).
+- In the default automatic mode, eligible merges to `main` run `apply`
+  against the production tenant (`deploy.yml`). In
+  [manual-only mode](operations/operationalization-paths.md#manual-only-production-deployment),
+  merge stores the reviewed changes; an explicit workflow dispatch deploys them.
 - A daily `drift` workflow watches for portal-side changes and
   opens a PR if the tenant has drifted from git.
 - An append-only **hash-chained** audit trail records every write.
@@ -46,7 +48,10 @@ and rotation procedure.
    edit YAML  ─────► PR (validate.yml,                
                           coverage.yml)               
                                                       
-                          merge to main ─────► deploy.yml
+                          merge to main
+                                │ automatic: eligible merge
+                                │ manual-only: explicit dispatch
+                                └────────────► deploy.yml
                                                (apply)
                                                   │
                                                   ▼
@@ -57,10 +62,16 @@ and rotation procedure.
               opens PR with detected drift   compare to git
 ```
 
-Happy path: the analyst writes YAML, the reviewer reviews the
-diff, merge auto-deploys, drift PR confirms in-sync the next
-morning. Failures gate at PR time (lint/plan errors) or on apply
-(per-asset failure → audit `status: failed`, batch exits 1).
+Happy path: the analyst writes YAML and the reviewer reviews the
+diff. In automatic mode, an eligible merge auto-deploys; in manual-only
+mode, validation/review/merge and deployment are separate steps.
+An operator previews and explicitly dispatches the approved production
+release using the [manual run procedure](operations/operationalization-paths.md#run-a-manual-production-deployment).
+After deployment, drift checks confirm alignment with git; pending,
+undeployed merges can still differ from the tenant.
+Failures surface at PR time (lint/plan errors) or on apply.
+Review per-asset failures in the apply report even if the production
+workflow is green; unverified writes fail its post-deploy smoke check.
 
 ### Alert tracking (daily, automated)
 
@@ -142,9 +153,21 @@ touched.
 
 ### 4. Push to the tenant
 
-You don't push manually — merge to `main` triggers `deploy.yml`
-which runs `contentops apply --changed-since <prev SHA>`. To
-preview locally without writing:
+Production writes go through CI. In the default automatic mode, eligible
+merges to `main` trigger `deploy.yml`, which applies changes against the
+previous push SHA. For manual-only production, first configure the fork
+as described in the [canonical setup](operations/operationalization-paths.md#manual-only-production-deployment);
+these docs alone do not disable automatic deployment. Then merge the
+validated, reviewed changes and separately use
+**Actions → Deploy to production → Run workflow**. Follow the
+[manual run procedure](operations/operationalization-paths.md#run-a-manual-production-deployment):
+explicitly preview with `dry_run=true`, review the report, then dispatch
+with `dry_run=false` against the same reviewed commit/ref and scope
+(preview again if the ref moves). Select a suitable full-SHA production
+baseline covering all pending merges; empty `changed_since` is a full
+apply, and `dry_run` defaults to false.
+
+To preview locally without writing:
 
 ```
 contentops apply --dry-run --asset sentinel_analytic
@@ -316,7 +339,7 @@ Doc: [`assets/cli_lock_retry.md`](assets/cli_lock_retry.md).
 
 `integration-deploy.yml` runs `contentops apply --role integration --continue-on-error`. The `--continue-on-error` flag turns per-rule apply failures into warnings instead of a non-zero exit — the workflow still summarises the failed rules in the PR comment and the audit chain still records them, but a single broken envelope doesn't block the rest of the batch (or your merge).
 
-The flag is **only** wired into the integration path. `deploy.yml` (push-to-main, prod role) deliberately leaves it off and fails loud on any per-rule failure — you don't ship a broken rule to prod just because nine other rules in the same merge are fine.
+`deploy.yml` also uses `--continue-on-error` (whether initiated by an eligible push in automatic mode or a manual dispatch). Per-rule content rejections can leave the production run green while other rules deploy; review `apply-report.json` and the post-deploy smoke summary rather than treating a green run as proof every rule deployed.
 
 When you see "X rules failed, exit 0" on an integration PR:
 
@@ -483,7 +506,7 @@ References: [`contentops/cli/commands/diagnostics.py`](../contentops/cli/command
 
 ### Runbook 3 — Post-apply hash mismatch (`verified=False`)
 
-**Symptom:** A merge-to-main deploy lands; `apply` reports
+**Symptom:** A production deploy lands (automatic or manually initiated); `apply` reports
 ``status: success`` but ``verified: false`` for one or more assets.
 The audit record carries it as ``status: failed``; the workflow
 exit-codes 1.
@@ -616,15 +639,21 @@ The 8-step playbook from KQL idea → production rule.
     comments for the integration apply summary -- if the rule
     breaks at the API, you find out before merge.
 
-7.  Merge. ``deploy.yml`` runs ``apply --role prod --changed-since
-    <prev-SHA>`` and writes one audit record per asset. Watch the
+7.  Merge. In automatic mode, eligible merges trigger ``deploy.yml``.
+    In manual-only mode, merge stores the reviewed content; separately
+    preview and dispatch the production release (procedure linked below).
+    The production apply writes one audit record per asset. Watch the
     workflow tail for ``verified=true`` on your rule; an unverified
     rule fails the deploy.
 
-8.  Drift watch. Tomorrow's ``drift.yml`` PR should show your rule
-    as ``in-sync``. If it shows up as ``changed``, work Runbook 4
-    above before assuming the rule is broken.
+8.  Drift watch after deployment. Tomorrow's ``drift.yml`` PR should
+    show your rule as ``in-sync``. If it shows up as ``changed``,
+    work Runbook 4 above before assuming the rule is broken.
 ```
+
+For manual-only setup and the preview/dispatch procedure, see
+[Manual-only production deployment](operations/operationalization-paths.md#manual-only-production-deployment).
+This does not disable the PR-time integration deployment in step 6.
 
 Tip: every command above is in the generated catalog at
 [`reference/generated-catalog.md`](reference/generated-catalog.md)

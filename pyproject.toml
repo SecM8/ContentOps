@@ -15,8 +15,8 @@ dependencies = [
     # out the policy. The duplication is intentional (pyproject vs
     # requirements is two ecosystems' conventions); the canonicality
     # lives here.
-    "azure-identity==1.27.0",
-    "httpx==0.28.1",
+    "azure-identity==1.27.1",
+    "httpx==0.29.0",
     "pydantic==2.14.4",
     "pyyaml==6.0.4",
     "click==8.5.1",

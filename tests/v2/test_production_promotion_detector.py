@@ -242,3 +242,23 @@ def test_a_failing_git_diff_is_an_error_not_a_clean_result(repo: Path) -> None:
     # without a file the PR kept its previous one ("No production promotions").
     assert "could not be checked" in md
     assert "No production promotions" not in md
+
+
+def test_gate_passes_renamed_production_rule_without_stamp(repo: Path) -> None:
+    """With the stamp gate on (no --no-gate), a pure rename of a production
+    envelope exits 0: there is no promotion, so no stamp is required."""
+    _write(repo, "detections/sentinel/old-name.yml",
+           ENVELOPE_TEMPLATE.format(rule_id="old-name", status="production"))
+    base = _commit_all(repo, "base")
+    _git(repo, "mv", "detections/sentinel/old-name.yml", "detections/sentinel/new-name.yml")
+    _write(repo, "detections/sentinel/new-name.yml",
+           ENVELOPE_TEMPLATE.format(rule_id="new-name", status="production"))
+    _commit_all(repo, "rename")
+
+    result = subprocess.run(
+        [sys.executable, str(SCRIPT), "--base", base, "--head", "HEAD",
+         "--out", str(repo / "out.md"), "--repo", str(repo)],
+        capture_output=True, text=True,
+    )
+
+    assert result.returncode == 0, result.stderr

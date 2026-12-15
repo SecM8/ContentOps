@@ -61,6 +61,11 @@ def _run_git(args: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
         check=False,
         capture_output=True,
         text=True,
+        # Decode as UTF-8 explicitly: on Windows the default is the console
+        # code page, which cannot decode some envelopes, so they would be
+        # skipped as unreadable and a promotion could go unreported.
+        encoding="utf-8",
+        errors="replace",
     )
 
 

@@ -70,6 +70,16 @@ per-kind `README.md`s explain placement.
 
 ## Get started
 
+> **Want manual-only production deployment?** The current default
+> automatically deploys eligible detection merges to `main`. In your deployment
+> fork, [remove the deployment push trigger](docs/operations/operationalization-paths.md#manual-only-production-deployment)
+> and follow the [manual preview and run procedure](docs/operations/operationalization-paths.md#run-a-manual-production-deployment);
+> these documentation changes do **not** disable automatic deployment.
+
+For the full installation and credentials walkthrough, see the
+[quickstart](docs/quickstart.md) (it describes the current automatic
+merge-triggered deployment default).
+
 One linear path. ~30 minutes from clone to first scaffolded rule.
 
 ```powershell
