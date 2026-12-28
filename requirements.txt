@@ -15,6 +15,6 @@
 azure-identity==1.27.1
 httpx==0.29.0
 pydantic==2.14.4
-pyyaml==6.0.4
+pyyaml==6.0.5
 click==8.5.1
 python-dotenv==1.2.4
